@@ -1,0 +1,2244 @@
+{
+  "characterId": "vdfno_100361",
+  "heroCode": "100361",
+  "displayName": "Kakashi [Decapitadora]",
+  "atlasFile": "vdfno_100361.atlas",
+  "skeletonFile": "vdfno_100361.json",
+  "combatFile": "combate_e_habilidades.json",
+  "effectScope": "all",
+  "notes": "As definicoes completas de ossos, slots, keyframes e eventos @CMD ficam no arquivo .json (skeleton). Cada animacao inclui <anim>_spritesheet.json (Phaser/Godot/Unity) com pivo dos pes (anchorX/anchorY) e timestamps exatos em ms. As mecanicas de combate ficam em combate_e_habilidades.json.",
+  "chaseSystemLegend": {
+    "fall": "Queda / Derrubado (alvo cai no chão)",
+    "popup": "Flutuação Baixa (alvo é lançado em baixa altitude)",
+    "launcher": "Flutuação Alta (alvo é lançado em grande altitude)",
+    "back": "Empurrão / Repelido (alvo é arremessado para trás)"
+  },
+  "combatProfile": {
+    "heroCode": "100361",
+    "name": "Kakashi [Decapitadora]",
+    "combatRole": "dps",
+    "combatRoleLabel": "Dano (DPS)",
+    "natureId": 5,
+    "nature": "thunder",
+    "natureLabel": "Relâmpago",
+    "quality": 10,
+    "star": 1,
+    "maxStar": 10,
+    "tags": [
+      "thunder"
+    ],
+    "baseStats": {
+      "hp": 1935,
+      "attack": 625,
+      "defense": 114,
+      "hpGrowth": 1.5961,
+      "attackGrowth": 1.6349,
+      "defenseGrowth": 1.136,
+      "crit": 0.08,
+      "uncrit": 0,
+      "critDeepen": 0,
+      "block": 0,
+      "unblock": 0.05,
+      "blockDeepen": 0,
+      "hurtBonus": 0.06,
+      "hurtReduction": 0.05,
+      "skillRate": 0.4,
+      "lifesteal": 0,
+      "control": 0,
+      "uncontrol": 0,
+      "cure": 0,
+      "ultimateDamage": 0,
+      "ultimateDefense": 0
+    },
+    "chakraAnger": {
+      "base": 0,
+      "rules": {
+        "m1": {
+          "a1": 30,
+          "a2": 700
+        },
+        "m2": {
+          "a1": 180
+        },
+        "m3": {
+          "a1": 200
+        },
+        "m4": {
+          "a1": 0
+        },
+        "m5": {
+          "a1": 100
+        }
+      }
+    },
+    "chaseComboSummary": {
+      "initiators": [],
+      "chasers": [
+        {
+          "slot": "chase1",
+          "skillId": "hero361_c1",
+          "skillName": "Espada Relâmpago: Tremor do Relâmpago Gêmeo",
+          "requiresStates": [
+            "popup"
+          ],
+          "requiresStateLabels": [
+            "Flutuação Baixa"
+          ]
+        }
+      ]
+    }
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "spritesheetFile": "animacoes/idle/idle_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/idle/idle_spritesheet.json",
+      "baseDurationSec": 1.9167,
+      "compositeDurationSec": 1.9167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "attack",
+      "skillLabel": "Ataque Normal: Ataque Normal",
+      "skillIconFile": "icones_skills/01_ataque_normal_Ataque_Normal.png",
+      "spritesheetFile": "animacoes/attack/attack_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/attack/attack_spritesheet.json",
+      "baseDurationSec": 1.0834,
+      "compositeDurationSec": 1.0834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 375,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 375,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "diyi",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 375,
+            "soundName": "nos_10_2"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang1",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_n10f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "diyi",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_n11f\",spine=\"noe_zbz_daog1\",source=\"diyi\",loop=\"none\",cena=4}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_10_2",
+          "timeSec": 0.375,
+          "file": "audios/animacoes/nos_10_2.mp3"
+        }
+      ]
+    },
+    {
+      "name": "skill",
+      "skillLabel": "Habilidade: Ataque Normal",
+      "skillIconFile": "icones_skills/02_habilidade_Ataque_Normal.png",
+      "spritesheetFile": "animacoes/skill/skill_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/skill/skill_spritesheet.json",
+      "baseDurationSec": 2.125,
+      "compositeDurationSec": 2.1667,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 375,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 375,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "diyi",
+            "layer": "front"
+          },
+          {
+            "timeMs": 833,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang2",
+            "layer": "front"
+          },
+          {
+            "timeMs": 833,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "dier",
+            "layer": "front"
+          },
+          {
+            "timeMs": 1167,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang3",
+            "layer": "front"
+          },
+          {
+            "timeMs": 1333,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "disan",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 375,
+            "soundName": "nos_92_3"
+          },
+          {
+            "timeMs": 375,
+            "soundName": "nos_10_2"
+          },
+          {
+            "timeMs": 833,
+            "soundName": "nos_11_3"
+          },
+          {
+            "timeMs": 1375,
+            "soundName": "nos_93_2"
+          },
+          {
+            "timeMs": 1375,
+            "soundName": "nos_10_2"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang1",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_a10f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "diyi",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_a11f\",spine=\"noe_zbz_daog1\",source=\"diyi\",loop=\"none\",cena=4}"
+        },
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang2",
+          "startTimeSec": 0.8333,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_a12f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang2\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "dier",
+          "startTimeSec": 0.8333,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_a13f\",spine=\"noe_zbz_daog1\",source=\"dier\",loop=\"none\",cena=4}"
+        },
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang3",
+          "startTimeSec": 1.1667,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_a14f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang3\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "disan",
+          "startTimeSec": 1.3333,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_a15f\",spine=\"noe_zbz_daog1\",source=\"disan\",loop=\"none\",cena=4}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_92_3",
+          "timeSec": 0.375,
+          "file": "audios/animacoes/nos_92_3.mp3"
+        },
+        {
+          "soundName": "nos_10_2",
+          "timeSec": 0.375,
+          "file": "audios/animacoes/nos_10_2.mp3"
+        },
+        {
+          "soundName": "nos_11_3",
+          "timeSec": 0.8333,
+          "file": "audios/animacoes/nos_11_3.mp3"
+        },
+        {
+          "soundName": "nos_93_2",
+          "timeSec": 1.375,
+          "file": "audios/animacoes/nos_93_2.mp3"
+        },
+        {
+          "soundName": "nos_10_2",
+          "timeSec": 1.375,
+          "file": "audios/animacoes/nos_10_2.mp3"
+        }
+      ]
+    },
+    {
+      "name": "UniqueSkill",
+      "skillLabel": "Ôgi (Ultimate): Kamui",
+      "skillIconFile": "icones_skills/03_ultimate_Kamui.png",
+      "spritesheetFile": "animacoes/UniqueSkill/UniqueSkill_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/UniqueSkill/UniqueSkill_spritesheet.json",
+      "baseDurationSec": 4.375,
+      "compositeDurationSec": 4.5417,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 167,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "sw1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 167,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "sw2",
+            "layer": "behind"
+          },
+          {
+            "timeMs": 708,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "kkxtips",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 208,
+            "soundName": "nos_149_1"
+          },
+          {
+            "timeMs": 875,
+            "soundName": "nos_828_1"
+          },
+          {
+            "timeMs": 875,
+            "soundName": "nos_306_1"
+          },
+          {
+            "timeMs": 1917,
+            "soundName": "nos_151_2"
+          },
+          {
+            "timeMs": 2750,
+            "soundName": "nos_828_1"
+          },
+          {
+            "timeMs": 3500,
+            "soundName": "nos_125_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "sw1",
+          "startTimeSec": 0.1667,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKXsw_s10f\",spine=\"noe_KKXsw\",source=\"sw1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "sw2",
+          "startTimeSec": 0.1667,
+          "layer": "behind",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKXsw_s10t\",spine=\"noe_KKXsw\",source=\"sw2\",loop=\"none\",targets=[\"self\"],layer=\"rbg\"}"
+        },
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "kkxtips",
+          "startTimeSec": 0.7083,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAY:name=\"noe_KKXsw_s11f\",spine=\"noe_KKXsw\",source=\"kkxtips\",loop=\"once\",layer=\"fg\",tela=5}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_149_1",
+          "timeSec": 0.2083,
+          "file": "audios/animacoes/nos_149_1.mp3"
+        },
+        {
+          "soundName": "nos_828_1",
+          "timeSec": 0.875,
+          "file": "audios/animacoes/nos_828_1.mp3"
+        },
+        {
+          "soundName": "nos_306_1",
+          "timeSec": 0.875,
+          "file": "audios/animacoes/nos_306_1.mp3"
+        },
+        {
+          "soundName": "nos_151_2",
+          "timeSec": 1.9167,
+          "file": "audios/animacoes/nos_151_2.mp3"
+        },
+        {
+          "soundName": "nos_828_1",
+          "timeSec": 2.75,
+          "file": "audios/animacoes/nos_828_1.mp3"
+        },
+        {
+          "soundName": "nos_125_1",
+          "timeSec": 3.5,
+          "file": "audios/animacoes/nos_125_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "chase1",
+      "skillLabel": "Perseguição 1: Espada Relâmpago: Tremor do Relâmpago Gêmeo",
+      "skillIconFile": "icones_skills/04_perseguicao_1_Espada_Relampago_Tremor_do_Relampago_Gemeo.png",
+      "spritesheetFile": "animacoes/chase1/chase1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/chase1/chase1_spritesheet.json",
+      "baseDurationSec": 2.125,
+      "compositeDurationSec": 2.125,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 0,
+            "spineId": "noe_KKS_leiqie",
+            "effectAnim": "slq",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 0,
+            "soundName": "nos_202_1"
+          },
+          {
+            "timeMs": 0,
+            "soundName": "nos_138_2"
+          },
+          {
+            "timeMs": 0,
+            "soundName": "nos_300_1"
+          },
+          {
+            "timeMs": 833,
+            "soundName": "nos_305_1"
+          },
+          {
+            "timeMs": 1000,
+            "soundName": "nos_201_1"
+          },
+          {
+            "timeMs": 1000,
+            "soundName": "nos_136_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_KKS_leiqie",
+          "effectAnim": "slq",
+          "startTimeSec": 0.0,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKS_leiqie_c10f\",spine=\"noe_KKS_leiqie\",source=\"slq\",loop=\"none\",targets=[\"self\"]}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_202_1",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_202_1.mp3"
+        },
+        {
+          "soundName": "nos_138_2",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_138_2.mp3"
+        },
+        {
+          "soundName": "nos_300_1",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_300_1.mp3"
+        },
+        {
+          "soundName": "nos_305_1",
+          "timeSec": 0.8333,
+          "file": "audios/animacoes/nos_305_1.mp3"
+        },
+        {
+          "soundName": "nos_201_1",
+          "timeSec": 1.0,
+          "file": "audios/animacoes/nos_201_1.mp3"
+        },
+        {
+          "soundName": "nos_136_3",
+          "timeSec": 1.0,
+          "file": "audios/animacoes/nos_136_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "uniqueSkill",
+      "effectiveAnimation": "UniqueSkill",
+      "skillLabel": "Ôgi (Ultimate): Kamui",
+      "skillIconFile": "icones_skills/03_ultimate_Kamui.png",
+      "spritesheetFile": "animacoes/uniqueSkill/uniqueSkill_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/uniqueSkill/uniqueSkill_spritesheet.json",
+      "baseDurationSec": 4.375,
+      "compositeDurationSec": 4.5417,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 167,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "sw1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 167,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "sw2",
+            "layer": "behind"
+          },
+          {
+            "timeMs": 708,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "kkxtips",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 208,
+            "soundName": "nos_149_1"
+          },
+          {
+            "timeMs": 875,
+            "soundName": "nos_828_1"
+          },
+          {
+            "timeMs": 875,
+            "soundName": "nos_306_1"
+          },
+          {
+            "timeMs": 1917,
+            "soundName": "nos_151_2"
+          },
+          {
+            "timeMs": 2750,
+            "soundName": "nos_828_1"
+          },
+          {
+            "timeMs": 3500,
+            "soundName": "nos_125_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "sw1",
+          "startTimeSec": 0.1667,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKXsw_s10f\",spine=\"noe_KKXsw\",source=\"sw1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "sw2",
+          "startTimeSec": 0.1667,
+          "layer": "behind",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKXsw_s10t\",spine=\"noe_KKXsw\",source=\"sw2\",loop=\"none\",targets=[\"self\"],layer=\"rbg\"}"
+        },
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "kkxtips",
+          "startTimeSec": 0.7083,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAY:name=\"noe_KKXsw_s11f\",spine=\"noe_KKXsw\",source=\"kkxtips\",loop=\"once\",layer=\"fg\",tela=5}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_149_1",
+          "timeSec": 0.2083,
+          "file": "audios/animacoes/nos_149_1.mp3"
+        },
+        {
+          "soundName": "nos_828_1",
+          "timeSec": 0.875,
+          "file": "audios/animacoes/nos_828_1.mp3"
+        },
+        {
+          "soundName": "nos_306_1",
+          "timeSec": 0.875,
+          "file": "audios/animacoes/nos_306_1.mp3"
+        },
+        {
+          "soundName": "nos_151_2",
+          "timeSec": 1.9167,
+          "file": "audios/animacoes/nos_151_2.mp3"
+        },
+        {
+          "soundName": "nos_828_1",
+          "timeSec": 2.75,
+          "file": "audios/animacoes/nos_828_1.mp3"
+        },
+        {
+          "soundName": "nos_125_1",
+          "timeSec": 3.5,
+          "file": "audios/animacoes/nos_125_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "superUniqueSkill",
+      "effectiveAnimation": "UniqueSkill",
+      "skillLabel": "Ôgi (Ultimate): Kamui",
+      "skillIconFile": "icones_skills/03_ultimate_Kamui.png",
+      "spritesheetFile": "animacoes/superUniqueSkill/superUniqueSkill_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/superUniqueSkill/superUniqueSkill_spritesheet.json",
+      "baseDurationSec": 4.375,
+      "compositeDurationSec": 4.5417,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 167,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "sw1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 167,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "sw2",
+            "layer": "behind"
+          },
+          {
+            "timeMs": 708,
+            "spineId": "noe_KKXsw",
+            "effectAnim": "kkxtips",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 208,
+            "soundName": "nos_149_1"
+          },
+          {
+            "timeMs": 875,
+            "soundName": "nos_828_1"
+          },
+          {
+            "timeMs": 875,
+            "soundName": "nos_306_1"
+          },
+          {
+            "timeMs": 1917,
+            "soundName": "nos_151_2"
+          },
+          {
+            "timeMs": 2750,
+            "soundName": "nos_828_1"
+          },
+          {
+            "timeMs": 3500,
+            "soundName": "nos_125_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "sw1",
+          "startTimeSec": 0.1667,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKXsw_s10f\",spine=\"noe_KKXsw\",source=\"sw1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "sw2",
+          "startTimeSec": 0.1667,
+          "layer": "behind",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKXsw_s10t\",spine=\"noe_KKXsw\",source=\"sw2\",loop=\"none\",targets=[\"self\"],layer=\"rbg\"}"
+        },
+        {
+          "spineId": "noe_KKXsw",
+          "effectAnim": "kkxtips",
+          "startTimeSec": 0.7083,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAY:name=\"noe_KKXsw_s11f\",spine=\"noe_KKXsw\",source=\"kkxtips\",loop=\"once\",layer=\"fg\",tela=5}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_149_1",
+          "timeSec": 0.2083,
+          "file": "audios/animacoes/nos_149_1.mp3"
+        },
+        {
+          "soundName": "nos_828_1",
+          "timeSec": 0.875,
+          "file": "audios/animacoes/nos_828_1.mp3"
+        },
+        {
+          "soundName": "nos_306_1",
+          "timeSec": 0.875,
+          "file": "audios/animacoes/nos_306_1.mp3"
+        },
+        {
+          "soundName": "nos_151_2",
+          "timeSec": 1.9167,
+          "file": "audios/animacoes/nos_151_2.mp3"
+        },
+        {
+          "soundName": "nos_828_1",
+          "timeSec": 2.75,
+          "file": "audios/animacoes/nos_828_1.mp3"
+        },
+        {
+          "soundName": "nos_125_1",
+          "timeSec": 3.5,
+          "file": "audios/animacoes/nos_125_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "run",
+      "spritesheetFile": "animacoes/run/run_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/run/run_spritesheet.json",
+      "baseDurationSec": 0.1667,
+      "compositeDurationSec": 0.1667,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "win",
+      "spritesheetFile": "animacoes/win/win_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/win/win_spritesheet.json",
+      "baseDurationSec": 0.625,
+      "compositeDurationSec": 0.625,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 0,
+            "soundName": "nos_284_2"
+          },
+          {
+            "timeMs": 0,
+            "soundName": "nos_288_2"
+          },
+          {
+            "timeMs": 0,
+            "soundName": "nos_286_2"
+          },
+          {
+            "timeMs": 83,
+            "soundName": "nos_172_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_284_2",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_284_2.mp3"
+        },
+        {
+          "soundName": "nos_288_2",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_288_2.mp3"
+        },
+        {
+          "soundName": "nos_286_2",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_286_2.mp3"
+        },
+        {
+          "soundName": "nos_172_3",
+          "timeSec": 0.0833,
+          "file": "audios/animacoes/nos_172_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "cast",
+      "spritesheetFile": "animacoes/cast/cast_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/cast/cast_spritesheet.json",
+      "baseDurationSec": 0.3334,
+      "compositeDurationSec": 0.3334,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 208,
+            "soundName": "nos_174_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_174_1",
+          "timeSec": 0.2083,
+          "file": "audios/animacoes/nos_174_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "charge",
+      "spritesheetFile": "animacoes/charge/charge_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/charge/charge_spritesheet.json",
+      "baseDurationSec": 0.5,
+      "compositeDurationSec": 0.5,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "hurt1",
+      "spritesheetFile": "animacoes/hurt1/hurt1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/hurt1/hurt1_spritesheet.json",
+      "baseDurationSec": 0.2917,
+      "compositeDurationSec": 0.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 42,
+            "soundName": "nos_977_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_977_3",
+          "timeSec": 0.0417,
+          "file": "audios/animacoes/nos_977_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "die",
+      "spritesheetFile": "animacoes/die/die_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/die/die_spritesheet.json",
+      "baseDurationSec": 0.25,
+      "compositeDurationSec": 0.25,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 83,
+            "soundName": "nos_170_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_170_1",
+          "timeSec": 0.0833,
+          "file": "audios/animacoes/nos_170_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "D_air_air1",
+      "spritesheetFile": "animacoes/D_air_air1/D_air_air1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_air1/D_air_air1_spritesheet.json",
+      "baseDurationSec": 1.2917,
+      "compositeDurationSec": 1.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_air2",
+      "spritesheetFile": "animacoes/D_air_air2/D_air_air2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_air2/D_air_air2_spritesheet.json",
+      "baseDurationSec": 1.7084,
+      "compositeDurationSec": 1.7084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_behit1",
+      "spritesheetFile": "animacoes/D_air_behit1/D_air_behit1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_behit1/D_air_behit1_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_behit2",
+      "spritesheetFile": "animacoes/D_air_behit2/D_air_behit2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_behit2/D_air_behit2_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_behit4",
+      "spritesheetFile": "animacoes/D_air_behit4/D_air_behit4_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_behit4/D_air_behit4_spritesheet.json",
+      "baseDurationSec": 0.125,
+      "compositeDurationSec": 0.125,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_land",
+      "spritesheetFile": "animacoes/D_air_land/D_air_land_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_land/D_air_land_spritesheet.json",
+      "baseDurationSec": 0.7084,
+      "compositeDurationSec": 0.7084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_land1",
+      "spritesheetFile": "animacoes/D_air_land1/D_air_land1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_land1/D_air_land1_spritesheet.json",
+      "baseDurationSec": 0.8334,
+      "compositeDurationSec": 0.8334,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_stand",
+      "spritesheetFile": "animacoes/D_air_stand/D_air_stand_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_stand/D_air_stand_spritesheet.json",
+      "baseDurationSec": 0.7917,
+      "compositeDurationSec": 0.7917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_upair",
+      "spritesheetFile": "animacoes/D_air_upair/D_air_upair_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_upair/D_air_upair_spritesheet.json",
+      "baseDurationSec": 0.625,
+      "compositeDurationSec": 0.625,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_air_upair1",
+      "spritesheetFile": "animacoes/D_air_upair1/D_air_upair1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_air_upair1/D_air_upair1_spritesheet.json",
+      "baseDurationSec": 0.1667,
+      "compositeDurationSec": 0.1667,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_land",
+      "spritesheetFile": "animacoes/D_land/D_land_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_land/D_land_spritesheet.json",
+      "baseDurationSec": 0.0834,
+      "compositeDurationSec": 0.0834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_land_land",
+      "spritesheetFile": "animacoes/D_land_land/D_land_land_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_land_land/D_land_land_spritesheet.json",
+      "baseDurationSec": 0.7084,
+      "compositeDurationSec": 0.7084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_land_stand",
+      "spritesheetFile": "animacoes/D_land_stand/D_land_stand_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_land_stand/D_land_stand_spritesheet.json",
+      "baseDurationSec": 0.3334,
+      "compositeDurationSec": 0.3334,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_land_twitch",
+      "spritesheetFile": "animacoes/D_land_twitch/D_land_twitch_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_land_twitch/D_land_twitch_spritesheet.json",
+      "baseDurationSec": 0.2084,
+      "compositeDurationSec": 0.2084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_air",
+      "spritesheetFile": "animacoes/D_stand_air/D_stand_air_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_air/D_stand_air_spritesheet.json",
+      "baseDurationSec": 0.125,
+      "compositeDurationSec": 0.125,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_air1",
+      "spritesheetFile": "animacoes/D_stand_air1/D_stand_air1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_air1/D_stand_air1_spritesheet.json",
+      "baseDurationSec": 0.625,
+      "compositeDurationSec": 0.625,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit1",
+      "spritesheetFile": "animacoes/D_stand_behit1/D_stand_behit1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit1/D_stand_behit1_spritesheet.json",
+      "baseDurationSec": 0.2917,
+      "compositeDurationSec": 0.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit2",
+      "spritesheetFile": "animacoes/D_stand_behit2/D_stand_behit2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit2/D_stand_behit2_spritesheet.json",
+      "baseDurationSec": 0.2917,
+      "compositeDurationSec": 0.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit3",
+      "spritesheetFile": "animacoes/D_stand_behit3/D_stand_behit3_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit3/D_stand_behit3_spritesheet.json",
+      "baseDurationSec": 0.2917,
+      "compositeDurationSec": 0.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit4",
+      "spritesheetFile": "animacoes/D_stand_behit4/D_stand_behit4_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit4/D_stand_behit4_spritesheet.json",
+      "baseDurationSec": 0.125,
+      "compositeDurationSec": 0.125,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit5",
+      "spritesheetFile": "animacoes/D_stand_behit5/D_stand_behit5_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit5/D_stand_behit5_spritesheet.json",
+      "baseDurationSec": 0.7917,
+      "compositeDurationSec": 0.7917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit6",
+      "spritesheetFile": "animacoes/D_stand_behit6/D_stand_behit6_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit6/D_stand_behit6_spritesheet.json",
+      "baseDurationSec": 0.2917,
+      "compositeDurationSec": 0.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit7",
+      "spritesheetFile": "animacoes/D_stand_behit7/D_stand_behit7_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit7/D_stand_behit7_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit8",
+      "spritesheetFile": "animacoes/D_stand_behit8/D_stand_behit8_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit8/D_stand_behit8_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_behit9",
+      "spritesheetFile": "animacoes/D_stand_behit9/D_stand_behit9_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_behit9/D_stand_behit9_spritesheet.json",
+      "baseDurationSec": 0.0834,
+      "compositeDurationSec": 0.0834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_stand_land",
+      "spritesheetFile": "animacoes/D_stand_land/D_stand_land_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_stand_land/D_stand_land_spritesheet.json",
+      "baseDurationSec": 0.9584,
+      "compositeDurationSec": 0.9584,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_upair_air",
+      "spritesheetFile": "animacoes/D_upair_air/D_upair_air_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_upair_air/D_upair_air_spritesheet.json",
+      "baseDurationSec": 0.375,
+      "compositeDurationSec": 0.375,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_upair_air1",
+      "spritesheetFile": "animacoes/D_upair_air1/D_upair_air1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_upair_air1/D_upair_air1_spritesheet.json",
+      "baseDurationSec": 1.25,
+      "compositeDurationSec": 1.25,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_upair_air2",
+      "spritesheetFile": "animacoes/D_upair_air2/D_upair_air2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_upair_air2/D_upair_air2_spritesheet.json",
+      "baseDurationSec": 1.7084,
+      "compositeDurationSec": 1.7084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_upair_behit1",
+      "spritesheetFile": "animacoes/D_upair_behit1/D_upair_behit1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_upair_behit1/D_upair_behit1_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_upair_behit2",
+      "spritesheetFile": "animacoes/D_upair_behit2/D_upair_behit2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_upair_behit2/D_upair_behit2_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "D_upair_behit4",
+      "spritesheetFile": "animacoes/D_upair_behit4/D_upair_behit4_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/D_upair_behit4/D_upair_behit4_spritesheet.json",
+      "baseDurationSec": 0.0834,
+      "compositeDurationSec": 0.0834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "attackAction",
+      "effectiveAnimation": "attack",
+      "skillLabel": "Ataque Normal: Ataque Normal",
+      "skillIconFile": "icones_skills/01_ataque_normal_Ataque_Normal.png",
+      "spritesheetFile": "animacoes/attackAction/attackAction_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/attackAction/attackAction_spritesheet.json",
+      "baseDurationSec": 1.0834,
+      "compositeDurationSec": 1.0834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 375,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 375,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "diyi",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 375,
+            "soundName": "nos_10_2"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang1",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_n10f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "diyi",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_n11f\",spine=\"noe_zbz_daog1\",source=\"diyi\",loop=\"none\",cena=4}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_10_2",
+          "timeSec": 0.375,
+          "file": "audios/animacoes/nos_10_2.mp3"
+        }
+      ]
+    },
+    {
+      "name": "beatback1",
+      "spritesheetFile": "animacoes/beatback1/beatback1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/beatback1/beatback1_spritesheet.json",
+      "baseDurationSec": 0.0834,
+      "compositeDurationSec": 0.0834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "beatback2",
+      "spritesheetFile": "animacoes/beatback2/beatback2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/beatback2/beatback2_spritesheet.json",
+      "baseDurationSec": 0.1667,
+      "compositeDurationSec": 0.1667,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "beatback3",
+      "spritesheetFile": "animacoes/beatback3/beatback3_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/beatback3/beatback3_spritesheet.json",
+      "baseDurationSec": 0.8334,
+      "compositeDurationSec": 0.8334,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 42,
+            "soundName": "nos_170_1"
+          },
+          {
+            "timeMs": 42,
+            "soundName": "nos_236_2"
+          },
+          {
+            "timeMs": 42,
+            "soundName": "nos_978_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_170_1",
+          "timeSec": 0.0417,
+          "file": "audios/animacoes/nos_170_1.mp3"
+        },
+        {
+          "soundName": "nos_236_2",
+          "timeSec": 0.0417,
+          "file": "audios/animacoes/nos_236_2.mp3"
+        },
+        {
+          "soundName": "nos_978_1",
+          "timeSec": 0.0417,
+          "file": "audios/animacoes/nos_978_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "beatback4",
+      "spritesheetFile": "animacoes/beatback4/beatback4_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/beatback4/beatback4_spritesheet.json",
+      "baseDurationSec": 0.25,
+      "compositeDurationSec": 0.25,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "beatback5",
+      "spritesheetFile": "animacoes/beatback5/beatback5_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/beatback5/beatback5_spritesheet.json",
+      "baseDurationSec": 0.2084,
+      "compositeDurationSec": 0.2084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 83,
+            "soundName": "nos_114_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_114_1",
+          "timeSec": 0.0833,
+          "file": "audios/animacoes/nos_114_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "chase1Action",
+      "effectiveAnimation": "chase1",
+      "skillLabel": "Perseguição 1: Espada Relâmpago: Tremor do Relâmpago Gêmeo",
+      "skillIconFile": "icones_skills/04_perseguicao_1_Espada_Relampago_Tremor_do_Relampago_Gemeo.png",
+      "spritesheetFile": "animacoes/chase1Action/chase1Action_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/chase1Action/chase1Action_spritesheet.json",
+      "baseDurationSec": 2.125,
+      "compositeDurationSec": 2.125,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 0,
+            "spineId": "noe_KKS_leiqie",
+            "effectAnim": "slq",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 0,
+            "soundName": "nos_202_1"
+          },
+          {
+            "timeMs": 0,
+            "soundName": "nos_138_2"
+          },
+          {
+            "timeMs": 0,
+            "soundName": "nos_300_1"
+          },
+          {
+            "timeMs": 833,
+            "soundName": "nos_305_1"
+          },
+          {
+            "timeMs": 1000,
+            "soundName": "nos_201_1"
+          },
+          {
+            "timeMs": 1000,
+            "soundName": "nos_136_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_KKS_leiqie",
+          "effectAnim": "slq",
+          "startTimeSec": 0.0,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_KKS_leiqie_c10f\",spine=\"noe_KKS_leiqie\",source=\"slq\",loop=\"none\",targets=[\"self\"]}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_202_1",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_202_1.mp3"
+        },
+        {
+          "soundName": "nos_138_2",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_138_2.mp3"
+        },
+        {
+          "soundName": "nos_300_1",
+          "timeSec": 0.0,
+          "file": "audios/animacoes/nos_300_1.mp3"
+        },
+        {
+          "soundName": "nos_305_1",
+          "timeSec": 0.8333,
+          "file": "audios/animacoes/nos_305_1.mp3"
+        },
+        {
+          "soundName": "nos_201_1",
+          "timeSec": 1.0,
+          "file": "audios/animacoes/nos_201_1.mp3"
+        },
+        {
+          "soundName": "nos_136_3",
+          "timeSec": 1.0,
+          "file": "audios/animacoes/nos_136_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "dodge",
+      "spritesheetFile": "animacoes/dodge/dodge_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/dodge/dodge_spritesheet.json",
+      "baseDurationSec": 0.1667,
+      "compositeDurationSec": 0.1667,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "fall",
+      "spritesheetFile": "animacoes/fall/fall_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/fall/fall_spritesheet.json",
+      "baseDurationSec": 0.7084,
+      "compositeDurationSec": 0.7084,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 208,
+            "soundName": "nos_236_2"
+          },
+          {
+            "timeMs": 208,
+            "soundName": "nos_170_1"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_236_2",
+          "timeSec": 0.2083,
+          "file": "audios/animacoes/nos_236_2.mp3"
+        },
+        {
+          "soundName": "nos_170_1",
+          "timeSec": 0.2083,
+          "file": "audios/animacoes/nos_170_1.mp3"
+        }
+      ]
+    },
+    {
+      "name": "fly",
+      "spritesheetFile": "animacoes/fly/fly_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/fly/fly_spritesheet.json",
+      "baseDurationSec": 0.625,
+      "compositeDurationSec": 0.625,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 83,
+            "soundName": "nos_134_3"
+          },
+          {
+            "timeMs": 83,
+            "soundName": "nos_286_2"
+          },
+          {
+            "timeMs": 83,
+            "soundName": "nos_977_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_134_3",
+          "timeSec": 0.0833,
+          "file": "audios/animacoes/nos_134_3.mp3"
+        },
+        {
+          "soundName": "nos_286_2",
+          "timeSec": 0.0833,
+          "file": "audios/animacoes/nos_286_2.mp3"
+        },
+        {
+          "soundName": "nos_977_3",
+          "timeSec": 0.0833,
+          "file": "audios/animacoes/nos_977_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "hurt2",
+      "spritesheetFile": "animacoes/hurt2/hurt2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/hurt2/hurt2_spritesheet.json",
+      "baseDurationSec": 0.2917,
+      "compositeDurationSec": 0.2917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 42,
+            "soundName": "nos_977_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_977_3",
+          "timeSec": 0.0417,
+          "file": "audios/animacoes/nos_977_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "hurtlong1",
+      "spritesheetFile": "animacoes/hurtlong1/hurtlong1_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/hurtlong1/hurtlong1_spritesheet.json",
+      "baseDurationSec": 0.7917,
+      "compositeDurationSec": 0.7917,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 542,
+            "soundName": "nos_172_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_172_3",
+          "timeSec": 0.5417,
+          "file": "audios/animacoes/nos_172_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "hurtlong2",
+      "spritesheetFile": "animacoes/hurtlong2/hurtlong2_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/hurtlong2/hurtlong2_spritesheet.json",
+      "baseDurationSec": 0.4167,
+      "compositeDurationSec": 0.4167,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 42,
+            "soundName": "nos_977_3"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_977_3",
+          "timeSec": 0.0417,
+          "file": "audios/animacoes/nos_977_3.mp3"
+        }
+      ]
+    },
+    {
+      "name": "out",
+      "spritesheetFile": "animacoes/out/out_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/out/out_spritesheet.json",
+      "baseDurationSec": 0.5834,
+      "compositeDurationSec": 0.5834,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [
+          {
+            "timeMs": 250,
+            "soundName": "nos_285_3"
+          },
+          {
+            "timeMs": 250,
+            "soundName": "nos_287_1"
+          },
+          {
+            "timeMs": 250,
+            "soundName": "nos_284_2"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [],
+      "sounds": [
+        {
+          "soundName": "nos_285_3",
+          "timeSec": 0.25,
+          "file": "audios/animacoes/nos_285_3.mp3"
+        },
+        {
+          "soundName": "nos_287_1",
+          "timeSec": 0.25,
+          "file": "audios/animacoes/nos_287_1.mp3"
+        },
+        {
+          "soundName": "nos_284_2",
+          "timeSec": 0.25,
+          "file": "audios/animacoes/nos_284_2.mp3"
+        }
+      ]
+    },
+    {
+      "name": "shunyi",
+      "spritesheetFile": "animacoes/shunyi/shunyi_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/shunyi/shunyi_spritesheet.json",
+      "baseDurationSec": 0.5,
+      "compositeDurationSec": 0.5,
+      "eventsMs": {
+        "hits": [],
+        "particles": [],
+        "sounds": [],
+        "videos": []
+      },
+      "effects": []
+    },
+    {
+      "name": "skillAction",
+      "effectiveAnimation": "skill",
+      "skillLabel": "Habilidade: Ataque Normal",
+      "skillIconFile": "icones_skills/02_habilidade_Ataque_Normal.png",
+      "spritesheetFile": "animacoes/skillAction/skillAction_spritesheet.png",
+      "spritesheetMetaFile": "animacoes/skillAction/skillAction_spritesheet.json",
+      "baseDurationSec": 2.125,
+      "compositeDurationSec": 2.1667,
+      "eventsMs": {
+        "hits": [],
+        "particles": [
+          {
+            "timeMs": 375,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang1",
+            "layer": "front"
+          },
+          {
+            "timeMs": 375,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "diyi",
+            "layer": "front"
+          },
+          {
+            "timeMs": 833,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang2",
+            "layer": "front"
+          },
+          {
+            "timeMs": 833,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "dier",
+            "layer": "front"
+          },
+          {
+            "timeMs": 1167,
+            "spineId": "noe_ZBZdaoguang",
+            "effectAnim": "daoguang3",
+            "layer": "front"
+          },
+          {
+            "timeMs": 1333,
+            "spineId": "noe_zbz_daog1",
+            "effectAnim": "disan",
+            "layer": "front"
+          }
+        ],
+        "sounds": [
+          {
+            "timeMs": 375,
+            "soundName": "nos_92_3"
+          },
+          {
+            "timeMs": 375,
+            "soundName": "nos_10_2"
+          },
+          {
+            "timeMs": 833,
+            "soundName": "nos_11_3"
+          },
+          {
+            "timeMs": 1375,
+            "soundName": "nos_93_2"
+          },
+          {
+            "timeMs": 1375,
+            "soundName": "nos_10_2"
+          }
+        ],
+        "videos": []
+      },
+      "effects": [
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang1",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_a10f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang1\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "diyi",
+          "startTimeSec": 0.375,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_a11f\",spine=\"noe_zbz_daog1\",source=\"diyi\",loop=\"none\",cena=4}"
+        },
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang2",
+          "startTimeSec": 0.8333,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_a12f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang2\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "dier",
+          "startTimeSec": 0.8333,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_a13f\",spine=\"noe_zbz_daog1\",source=\"dier\",loop=\"none\",cena=4}"
+        },
+        {
+          "spineId": "noe_ZBZdaoguang",
+          "effectAnim": "daoguang3",
+          "startTimeSec": 1.1667,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_ZBZdaoguang_a14f\",spine=\"noe_ZBZdaoguang\",source=\"daoguang3\",loop=\"none\",targets=[\"self\"]}"
+        },
+        {
+          "spineId": "noe_zbz_daog1",
+          "effectAnim": "disan",
+          "startTimeSec": 1.3333,
+          "layer": "front",
+          "isSelfOrScreen": true,
+          "includedInScope": true,
+          "loop": false,
+          "rawCommand": "{DISPLAYONFIGHTER:name=\"noe_zbz_daog1_a15f\",spine=\"noe_zbz_daog1\",source=\"disan\",loop=\"none\",cena=4}"
+        }
+      ],
+      "sounds": [
+        {
+          "soundName": "nos_92_3",
+          "timeSec": 0.375,
+          "file": "audios/animacoes/nos_92_3.mp3"
+        },
+        {
+          "soundName": "nos_10_2",
+          "timeSec": 0.375,
+          "file": "audios/animacoes/nos_10_2.mp3"
+        },
+        {
+          "soundName": "nos_11_3",
+          "timeSec": 0.8333,
+          "file": "audios/animacoes/nos_11_3.mp3"
+        },
+        {
+          "soundName": "nos_93_2",
+          "timeSec": 1.375,
+          "file": "audios/animacoes/nos_93_2.mp3"
+        },
+        {
+          "soundName": "nos_10_2",
+          "timeSec": 1.375,
+          "file": "audios/animacoes/nos_10_2.mp3"
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "attack": {
+      "id": "hero361_n1",
+      "animKey": "attack",
+      "slotLabel": "Ataque Normal",
+      "name": "Ataque Normal",
+      "desc": "Atinge um inimigo com 100% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "descPlain": "Atinge um inimigo com 100% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "skillType": 0,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero361_n1_1"
+      ],
+      "iconName": "skill_hero361_n1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_n1.png",
+      "iconFile": "icones_skills/01_ataque_normal_Ataque_Normal.png"
+    },
+    "skill": {
+      "id": "hero361_a1",
+      "animKey": "skill",
+      "slotLabel": "Habilidade",
+      "name": "Ataque Normal",
+      "desc": "Atinge um inimigo com 150% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "descPlain": "Atinge um inimigo com 150% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "skillType": 1,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero361_a1_1"
+      ],
+      "iconName": "skill_hero361_a1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_a1.png",
+      "iconFile": "icones_skills/02_habilidade_Ataque_Normal.png"
+    },
+    "UniqueSkill": {
+      "id": "hero361_s1",
+      "animKey": "UniqueSkill",
+      "slotLabel": "Ôgi (Ultimate)",
+      "name": "Kamui",
+      "desc": "Atinge um inimigo com 360% de dano de ninjutsu e derruba.",
+      "descPlain": "Atinge um inimigo com 360% de dano de ninjutsu e derruba.",
+      "skillType": 2,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero361_s1_1"
+      ],
+      "iconName": "skill_hero361_s1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_s1.png",
+      "iconFile": "icones_skills/03_ultimate_Kamui.png"
+    },
+    "chase1": {
+      "id": "hero361_c1",
+      "animKey": "chase1",
+      "slotLabel": "Perseguição 1",
+      "name": "Espada Relâmpago: Tremor do Relâmpago Gêmeo",
+      "desc": "Persegue alvos (Flutuação): atinge um inimigo com 50% de dano de ninjutsu e derruba; paralisa (30%, 1 rodada).",
+      "descPlain": "Persegue alvos (Flutuação): atinge um inimigo com 50% de dano de ninjutsu e derruba; paralisa (30%, 1 rodada).",
+      "skillType": 15,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "chaseTriggers": [
+        "popup"
+      ],
+      "chaseTriggerLabels": [
+        "Flutuação Baixa"
+      ],
+      "effectIds": [
+        "hero361_c1_1",
+        "hero361_c1_2"
+      ],
+      "iconName": "skill_hero361_c1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_c1.png",
+      "iconFile": "icones_skills/04_perseguicao_1_Espada_Relampago_Tremor_do_Relampago_Gemeo.png"
+    }
+  },
+  "passives": [
+    {
+      "id": "hero361_p1",
+      "name": "Espada Ninja",
+      "desc": "Ataque +8%.",
+      "descPlain": "Ataque +8%.",
+      "iconName": "skill_hero361_p1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_p1.png",
+      "skillType": 3,
+      "effectIds": [
+        "hero361_p1_1"
+      ],
+      "iconFile": "icones_skills/passiva_01_Espada_Ninja.png"
+    },
+    {
+      "id": "hero361_p2",
+      "name": "Genjutsu: Reflexão",
+      "desc": "Ataque +8%.",
+      "descPlain": "Ataque +8%.",
+      "iconName": "skill_hero361_p2",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_p2.png",
+      "skillType": 3,
+      "effectIds": [
+        "hero361_p2_1"
+      ],
+      "iconFile": "icones_skills/passiva_02_Genjutsu_Reflexao.png"
+    }
+  ],
+  "voices": [
+    {
+      "key": "nos_1296_1",
+      "category": "batalha",
+      "label": "Voz de Batalha",
+      "file": "audios/vozes/batalha_nos_1296_1.mp3"
+    },
+    {
+      "key": "nos_1296_2",
+      "category": "batalha",
+      "label": "Voz de Batalha",
+      "file": "audios/vozes/batalha_nos_1296_2.mp3"
+    },
+    {
+      "key": "nos_1296_3",
+      "category": "batalha",
+      "label": "Voz de Batalha",
+      "file": "audios/vozes/batalha_nos_1296_3.mp3"
+    },
+    {
+      "key": "nos_1296_1",
+      "category": "transformacao",
+      "label": "Transformação / Especial",
+      "file": "audios/vozes/transformacao_nos_1296_1.mp3"
+    },
+    {
+      "key": "nos_1296_2",
+      "category": "transformacao",
+      "label": "Transformação / Especial",
+      "file": "audios/vozes/transformacao_nos_1296_2.mp3"
+    },
+    {
+      "key": "nos_1296_3",
+      "category": "transformacao",
+      "label": "Transformação / Especial",
+      "file": "audios/vozes/transformacao_nos_1296_3.mp3"
+    },
+    {
+      "key": "nos_1299_1",
+      "category": "despertar",
+      "label": "Despertar",
+      "file": "audios/vozes/despertar_nos_1299_1.mp3"
+    },
+    {
+      "key": "nos_1299_2",
+      "category": "despertar",
+      "label": "Despertar",
+      "file": "audios/vozes/despertar_nos_1299_2.mp3"
+    },
+    {
+      "key": "nos_1299_3",
+      "category": "despertar",
+      "label": "Despertar",
+      "file": "audios/vozes/despertar_nos_1299_3.mp3"
+    },
+    {
+      "key": "nos_1305_1",
+      "category": "subir_estrela",
+      "label": "Subir Estrela",
+      "file": "audios/vozes/subir_estrela_nos_1305_1.mp3"
+    },
+    {
+      "key": "nos_304_1",
+      "category": "morte",
+      "label": "Voz de Derrota",
+      "file": "audios/vozes/morte_nos_304_1.mp3"
+    }
+  ]
+}

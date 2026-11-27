@@ -1,0 +1,204 @@
+{
+  "schemaVersion": "shinobi-combat-v1",
+  "characterId": "vdfno_100361",
+  "heroCode": "100361",
+  "displayName": "Kakashi [Decapitadora]",
+  "chaseSystemLegend": {
+    "fall": "Queda / Derrubado (alvo cai no chão)",
+    "popup": "Flutuação Baixa (alvo é lançado em baixa altitude)",
+    "launcher": "Flutuação Alta (alvo é lançado em grande altitude)",
+    "back": "Empurrão / Repelido (alvo é arremessado para trás)"
+  },
+  "combatProfile": {
+    "heroCode": "100361",
+    "name": "Kakashi [Decapitadora]",
+    "combatRole": "dps",
+    "combatRoleLabel": "Dano (DPS)",
+    "natureId": 5,
+    "nature": "thunder",
+    "natureLabel": "Relâmpago",
+    "quality": 10,
+    "star": 1,
+    "maxStar": 10,
+    "tags": [
+      "thunder"
+    ],
+    "baseStats": {
+      "hp": 1935,
+      "attack": 625,
+      "defense": 114,
+      "hpGrowth": 1.5961,
+      "attackGrowth": 1.6349,
+      "defenseGrowth": 1.136,
+      "crit": 0.08,
+      "uncrit": 0,
+      "critDeepen": 0,
+      "block": 0,
+      "unblock": 0.05,
+      "blockDeepen": 0,
+      "hurtBonus": 0.06,
+      "hurtReduction": 0.05,
+      "skillRate": 0.4,
+      "lifesteal": 0,
+      "control": 0,
+      "uncontrol": 0,
+      "cure": 0,
+      "ultimateDamage": 0,
+      "ultimateDefense": 0
+    },
+    "chakraAnger": {
+      "base": 0,
+      "rules": {
+        "m1": {
+          "a1": 30,
+          "a2": 700
+        },
+        "m2": {
+          "a1": 180
+        },
+        "m3": {
+          "a1": 200
+        },
+        "m4": {
+          "a1": 0
+        },
+        "m5": {
+          "a1": 100
+        }
+      }
+    },
+    "chaseComboSummary": {
+      "initiators": [],
+      "chasers": [
+        {
+          "slot": "chase1",
+          "skillId": "hero361_c1",
+          "skillName": "Espada Relâmpago: Tremor do Relâmpago Gêmeo",
+          "requiresStates": [
+            "popup"
+          ],
+          "requiresStateLabels": [
+            "Flutuação Baixa"
+          ]
+        }
+      ]
+    }
+  },
+  "skills": {
+    "attack": {
+      "id": "hero361_n1",
+      "animKey": "attack",
+      "slotLabel": "Ataque Normal",
+      "name": "Ataque Normal",
+      "desc": "Atinge um inimigo com 100% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "descPlain": "Atinge um inimigo com 100% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "skillType": 0,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero361_n1_1"
+      ],
+      "iconName": "skill_hero361_n1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_n1.png",
+      "iconFile": "icones_skills/01_ataque_normal_Ataque_Normal.png"
+    },
+    "skill": {
+      "id": "hero361_a1",
+      "animKey": "skill",
+      "slotLabel": "Habilidade",
+      "name": "Ataque Normal",
+      "desc": "Atinge um inimigo com 150% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "descPlain": "Atinge um inimigo com 150% de dano de taijutsu e ninjutsu e arremessa ao alto.",
+      "skillType": 1,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero361_a1_1"
+      ],
+      "iconName": "skill_hero361_a1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_a1.png",
+      "iconFile": "icones_skills/02_habilidade_Ataque_Normal.png"
+    },
+    "UniqueSkill": {
+      "id": "hero361_s1",
+      "animKey": "UniqueSkill",
+      "slotLabel": "Ôgi (Ultimate)",
+      "name": "Kamui",
+      "desc": "Atinge um inimigo com 360% de dano de ninjutsu e derruba.",
+      "descPlain": "Atinge um inimigo com 360% de dano de ninjutsu e derruba.",
+      "skillType": 2,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero361_s1_1"
+      ],
+      "iconName": "skill_hero361_s1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_s1.png",
+      "iconFile": "icones_skills/03_ultimate_Kamui.png"
+    },
+    "chase1": {
+      "id": "hero361_c1",
+      "animKey": "chase1",
+      "slotLabel": "Perseguição 1",
+      "name": "Espada Relâmpago: Tremor do Relâmpago Gêmeo",
+      "desc": "Persegue alvos (Flutuação): atinge um inimigo com 50% de dano de ninjutsu e derruba; paralisa (30%, 1 rodada).",
+      "descPlain": "Persegue alvos (Flutuação): atinge um inimigo com 50% de dano de ninjutsu e derruba; paralisa (30%, 1 rodada).",
+      "skillType": 15,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "chaseTriggers": [
+        "popup"
+      ],
+      "chaseTriggerLabels": [
+        "Flutuação Baixa"
+      ],
+      "effectIds": [
+        "hero361_c1_1",
+        "hero361_c1_2"
+      ],
+      "iconName": "skill_hero361_c1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_c1.png",
+      "iconFile": "icones_skills/04_perseguicao_1_Espada_Relampago_Tremor_do_Relampago_Gemeo.png"
+    }
+  },
+  "passives": [
+    {
+      "id": "hero361_p1",
+      "name": "Espada Ninja",
+      "desc": "Ataque +8%.",
+      "descPlain": "Ataque +8%.",
+      "iconName": "skill_hero361_p1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_p1.png",
+      "skillType": 3,
+      "effectIds": [
+        "hero361_p1_1"
+      ],
+      "iconFile": "icones_skills/passiva_01_Espada_Ninja.png"
+    },
+    {
+      "id": "hero361_p2",
+      "name": "Genjutsu: Reflexão",
+      "desc": "Ataque +8%.",
+      "descPlain": "Ataque +8%.",
+      "iconName": "skill_hero361_p2",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero361_p2.png",
+      "skillType": 3,
+      "effectIds": [
+        "hero361_p2_1"
+      ],
+      "iconFile": "icones_skills/passiva_02_Genjutsu_Reflexao.png"
+    }
+  ]
+}

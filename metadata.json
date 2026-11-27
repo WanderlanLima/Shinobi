@@ -1,0 +1,6 @@
+{
+  "name": "Shinobi Artillery",
+  "description": "Jogo de artilharia ninja por turnos com animações sincronizadas por pivô nos pés, efeitos especiais, combos de perseguição, terreno destrutível e importação de ninjas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

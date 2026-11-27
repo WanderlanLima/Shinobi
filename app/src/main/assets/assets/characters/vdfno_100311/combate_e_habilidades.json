@@ -1,0 +1,203 @@
+{
+  "schemaVersion": "shinobi-combat-v1",
+  "characterId": "vdfno_100311",
+  "heroCode": "100311",
+  "displayName": "Sakura [Grande Guerra Ninja]",
+  "chaseSystemLegend": {
+    "fall": "Queda / Derrubado (alvo cai no chão)",
+    "popup": "Flutuação Baixa (alvo é lançado em baixa altitude)",
+    "launcher": "Flutuação Alta (alvo é lançado em grande altitude)",
+    "back": "Empurrão / Repelido (alvo é arremessado para trás)"
+  },
+  "combatProfile": {
+    "heroCode": "100311",
+    "name": "Sakura [Grande Guerra Ninja]",
+    "combatRole": "dps",
+    "combatRoleLabel": "Dano (DPS)",
+    "natureId": 4,
+    "nature": "water",
+    "natureLabel": "Água",
+    "quality": 10,
+    "star": 1,
+    "maxStar": 10,
+    "tags": [
+      "water"
+    ],
+    "baseStats": {
+      "hp": 2823,
+      "attack": 884,
+      "defense": 116,
+      "hpGrowth": 2.3293,
+      "attackGrowth": 2.3118,
+      "defenseGrowth": 1.159,
+      "crit": 0.08,
+      "uncrit": 0,
+      "critDeepen": 0,
+      "block": 0,
+      "unblock": 0.05,
+      "blockDeepen": 0,
+      "hurtBonus": 0.06,
+      "hurtReduction": 0.05,
+      "skillRate": 0.4,
+      "lifesteal": 0,
+      "control": 0,
+      "uncontrol": 0,
+      "cure": 0,
+      "ultimateDamage": 0,
+      "ultimateDefense": 0
+    },
+    "chakraAnger": {
+      "base": 0,
+      "rules": {
+        "m1": {
+          "a1": 30,
+          "a2": 700
+        },
+        "m2": {
+          "a1": 180
+        },
+        "m3": {
+          "a1": 200
+        },
+        "m4": {
+          "a1": 0
+        },
+        "m5": {
+          "a1": 100
+        }
+      }
+    },
+    "chaseComboSummary": {
+      "initiators": [],
+      "chasers": [
+        {
+          "slot": "chase1",
+          "skillId": "hero311_c1",
+          "skillName": "Queda de lesma",
+          "requiresStates": [
+            "fall"
+          ],
+          "requiresStateLabels": [
+            "Queda / Derrubado"
+          ]
+        }
+      ]
+    }
+  },
+  "skills": {
+    "attack": {
+      "id": "hero311_n1",
+      "animKey": "attack",
+      "slotLabel": "Ataque Normal",
+      "name": "Colisão da Flor de Cerejeira",
+      "desc": "Atinge um inimigo com 100% de dano de taijutsu e lança para o alto.",
+      "descPlain": "Atinge um inimigo com 100% de dano de taijutsu e lança para o alto.",
+      "skillType": 0,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero311_n1_1"
+      ],
+      "iconName": "skill_hero311_n1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero311_n1.png",
+      "iconFile": "icones_skills/01_ataque_normal_Colisao_da_Flor_de_Cerejeira.png"
+    },
+    "skill": {
+      "id": "hero311_a1",
+      "animKey": "skill",
+      "slotLabel": "Habilidade",
+      "name": "Colisão da Flor de Cerejeira",
+      "desc": "Atinge um inimigo com 150% de dano de taijutsu e lança para o alto.",
+      "descPlain": "Atinge um inimigo com 150% de dano de taijutsu e lança para o alto.",
+      "skillType": 1,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "effectIds": [
+        "hero311_a1_1"
+      ],
+      "iconName": "skill_hero311_a1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero311_a1.png",
+      "iconFile": "icones_skills/02_habilidade_Colisao_da_Flor_de_Cerejeira.png"
+    },
+    "UniqueSkill": {
+      "id": "hero311_s1",
+      "animKey": "UniqueSkill",
+      "slotLabel": "Ôgi (Ultimate)",
+      "name": "Jutsu de Invocação: Lesmas",
+      "desc": "Jutsu de Invocação: Lesmas: cura todos os aliados (90% do ataque).",
+      "descPlain": "Jutsu de Invocação: Lesmas: cura todos os aliados (90% do ataque).",
+      "skillType": 2,
+      "targetFlags": [
+        "FRIEND_ALL"
+      ],
+      "targetType": "all_allies",
+      "targetLabel": "Todos os Aliados",
+      "effectIds": [
+        "hero311_s1_1"
+      ],
+      "iconName": "skill_hero311_s1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero311_s1.png",
+      "iconFile": "icones_skills/03_ultimate_Jutsu_de_Invocacao_Lesmas.png"
+    },
+    "chase1": {
+      "id": "hero311_c1",
+      "animKey": "chase1",
+      "slotLabel": "Perseguição 1",
+      "name": "Queda de lesma",
+      "desc": "Persegue alvos (Queda): atinge um inimigo com 50% de dano de taijutsu e arremessa ao alto.",
+      "descPlain": "Persegue alvos (Queda): atinge um inimigo com 50% de dano de taijutsu e arremessa ao alto.",
+      "skillType": 15,
+      "targetFlags": [
+        "ENEMY"
+      ],
+      "targetType": "single_enemy",
+      "targetLabel": "Único Inimigo",
+      "chaseTriggers": [
+        "fall"
+      ],
+      "chaseTriggerLabels": [
+        "Queda / Derrubado"
+      ],
+      "effectIds": [
+        "hero311_c1_1"
+      ],
+      "iconName": "skill_hero311_c1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero311_c1.png",
+      "iconFile": "icones_skills/04_perseguicao_1_Queda_de_lesma.png"
+    }
+  },
+  "passives": [
+    {
+      "id": "hero311_p1",
+      "name": "Selo Reserva",
+      "desc": "Cura recebida +15%.",
+      "descPlain": "Cura recebida +15%.",
+      "iconName": "skill_hero311_p1",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero311_p1.png",
+      "skillType": 3,
+      "effectIds": [
+        "hero311_p1_1"
+      ],
+      "iconFile": "icones_skills/passiva_01_Selo_Reserva.png"
+    },
+    {
+      "id": "hero311_p2",
+      "name": "Instinto de Combate",
+      "desc": "Ataque +8%.",
+      "descPlain": "Ataque +8%.",
+      "iconName": "skill_hero311_p2",
+      "iconUrl": "https://naruto.jotagame.com/acervo/asset/items/skill_hero311_p2.png",
+      "skillType": 3,
+      "effectIds": [
+        "hero311_p2_1"
+      ],
+      "iconFile": "icones_skills/passiva_02_Instinto_de_Combate.png"
+    }
+  ]
+}

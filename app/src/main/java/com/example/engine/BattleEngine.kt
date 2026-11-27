@@ -1,0 +1,2561 @@
+package com.example.engine
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
+import com.example.model.*
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+class ShinobiBattleEngine(
+    private val context: Context,
+    private val audioEngine: ShinobiAudioEngine,
+    teams: Pair<List<LoadedNinjaRuntime>, List<LoadedNinjaRuntime>>,
+    private val mode: GameMode,
+    private val onUiUpdate: (BattleUiSnapshot) -> Unit,
+) {
+    companion object {
+        const val WORLD_W = 1800
+        const val WORLD_H = 760
+        const val GRAVITY = 720f
+        const val FIGHTER_GRAVITY = 940f
+        const val MAX_ROUNDS = 50
+        const val MAX_ROUNDS_TEAM = 90
+        const val MAX_TEAM_CHAIN = 9
+        const val SPAWN_MARGIN = 110f
+        const val TURN_TIME_SEC = 30f
+        const val MOVE_BUDGET = 190f
+    }
+
+    private data class SimpleParticle(
+        val kind: String, // "circle" | "ring" | "spark"
+        var x: Float,
+        var y: Float,
+        val vx: Float,
+        val vy: Float,
+        val g: Float,
+        var life: Float,
+        val maxLife: Float,
+        var r: Float,
+        val growR: Float = 0f,
+        val lineW: Float = 2.5f,
+        val color: Int,
+    ) {
+        var curVy: Float = vy
+    }
+
+    private data class SlashBeam(
+        val x: Float,
+        val y: Float,
+        val angle: Float,
+        var life: Float,
+        val maxLife: Float,
+        val color: Int,
+    )
+
+    private data class DamageNumber(
+        val x: Float,
+        var y: Float,
+        val value: String,
+        var life: Float,
+        val big: Boolean,
+        val crit: Boolean,
+        val color: Int,
+    )
+
+    private data class FloatingCallout(
+        val text: String,
+        val x: Float,
+        val y: Float,
+        var life: Float,
+        val maxLife: Float,
+        val color: Int,
+    )
+
+    private data class TimelineStrikeContext(
+        val attackerIdx: Int,
+        val targetIdx: Int,
+        val actionKind: AnimRoleKey,
+        val totalDamage: Int,
+        val isBig: Boolean,
+        val isCrit: Boolean,
+        val causesState: ChaseState,
+        val statusEffects: List<StatusEffectSpec>,
+        val hitLabel: String,
+        val hitTimestampsMs: List<Int>,
+        val firedHitIndices: MutableSet<Int> = mutableSetOf(),
+        var finalImpactApplied: Boolean = false,
+        val comboCount: Int,
+    )
+
+    private data class ActiveTimeline(
+        val events: AnimationEventsTimelineMs,
+        val firedParticles: MutableSet<Int> = mutableSetOf(),
+        val firedSounds: MutableSet<Int> = mutableSetOf(),
+        val firedVideos: MutableSet<Int> = mutableSetOf(),
+        val strike: TimelineStrikeContext? = null,
+    )
+
+    private data class ReturnTrip(
+        val idx: Int,
+        val fromX: Float,
+        val fromY: Float = 0f,
+        val toX: Float,
+        var t: Float,
+        val dur: Float,
+    )
+
+    private enum class DashPhase {
+        APPROACH,
+        STRIKE,
+        CHASE_WAIT,
+        CHASE_DASH,
+        CHASE_STRIKE,
+        RETURN,
+    }
+
+    private data class DashSequence(
+        var attackerIdx: Int,
+        val targetIdx: Int,
+        val homes: MutableMap<Int, Float>,
+        val returns: MutableList<ReturnTrip>,
+        val actionChoice: ActionChoice,
+        var phase: DashPhase,
+        var t: Float,
+        val x0: Float,
+        val x1: Float,
+        val dashDur: Float,
+        var waitDur: Float,
+        var strikeElapsed: Float,
+        var strikeDur: Float,
+        var xChaseStart: Float,
+        var xChaseEnd: Float,
+        var yChaseStart: Float = 0f,
+        var yChaseEnd: Float = 0f,
+        var chaseDist: Float = 60f,
+        var lastCausedState: ChaseState,
+        var activeChaser: ChaseSkillSpec? = null,
+        val usedChaserSlots: MutableSet<String> = mutableSetOf(),
+        var comboCount: Int = 1,
+    )
+
+    private data class FighterEntity(
+        val index: Int,
+        val team: Int,
+        val runtime: LoadedNinjaRuntime,
+        var x: Float,
+        var y: Float,
+        var vx: Float = 0f,
+        var vy: Float = 0f,
+        var dir: Int = 1,
+        var air: Boolean = false,
+        var hp: Float,
+        val maxHp: Int,
+        var chakra: Float = 0f,
+        var armedAction: ActionChoice = ActionChoice.ATTACK,
+        var moveUsed: Float = 0f,
+        var animSlug: String,
+        var animStartMs: Long,
+        var animLoop: Boolean = true,
+        var lockSec: Float = 0f,
+        var timeline: ActiveTimeline? = null,
+        var chaseState: ChaseState? = null,
+        var silhouette: Boolean = false,
+        var hitFlash: Float = 0f,
+        var totalDamage: Int = 0,
+        var biggestHit: Int = 0,
+        var burn: Int = 0,
+        var poison: Int = 0,
+        var paralysis: Int = 0,
+        var seal: Int = 0,
+        var slow: Int = 0,
+        var shield: Int = 0,
+    )
+
+    private data class Projectile(
+        var x: Float,
+        var y: Float,
+        var vx: Float,
+        var vy: Float,
+        val actionChoice: ActionChoice,
+        val trail: MutableList<Pair<Float, Float>> = mutableListOf(),
+    )
+
+    private data class AimState(val angle: Float, val power: Float)
+    private data class AiPlan(val angle: Float, val power: Float, var delay: Float)
+
+    private inner class CutInPending(
+        var active: Boolean,
+        var showVideo: Boolean,
+        val videoRef: ResourceRef?,
+        val icoRef: ResourceRef?,
+        val skillName: String,
+        val ninjaName: String,
+        val onDone: () -> Unit,
+        var ribbonRunnable: Runnable? = null,
+        var safetyRunnable: Runnable? = null,
+    )
+
+    private data class Star(val x: Float, val y: Float, val r: Float, val a: Float)
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val displayTypeface: Typeface = ResourcesCompat.getFont(context, R.font.barlow_condensed) ?: Typeface.DEFAULT_BOLD
+    private val sansTypeface: Typeface = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.DEFAULT
+
+    private val terrainBitmap: Bitmap = Bitmap.createBitmap(WORLD_W, WORLD_H, Bitmap.Config.ARGB_8888)
+    private val terrainCanvas: Canvas = Canvas(terrainBitmap)
+    private val terrainMask = IntArray(WORLD_W * WORLD_H)
+
+    private val fighters: List<FighterEntity>
+    private val teamSize: Int = teams.first.size
+    private var turnIndex = 0
+    private var activeTeam = 0
+    private val turnCursor = intArrayOf(-1, -1)
+    private var focus = intArrayOf(0, min(teamSize, teams.first.size))
+
+    private var phase = BattlePhase.AIM
+    private var round = 0
+    private var timerSec = TURN_TIME_SEC
+    private var wind = 0f
+    private var afterTimer = 0f
+    private var winnerTeam: Int? = null
+    private var aim: AimState? = null
+    private var aiPlan: AiPlan? = null
+    private var projectile: Projectile? = null
+    private var dash: DashSequence? = null
+    private var cutInPending: CutInPending? = null
+
+    private val effects = mutableListOf<ActiveEffectInstance>()
+    private var nextEffectId = 1
+    private val particles = mutableListOf<SimpleParticle>()
+    private val beams = mutableListOf<SlashBeam>()
+    private val dmgNumbers = mutableListOf<DamageNumber>()
+    private val callouts = mutableListOf<FloatingCallout>()
+    private var shake = 0f
+    private var hits = 0
+    private var hitsKey = 0
+    private var hitsTimer = 0f
+    private var comboBanner: ComboBannerState? = null
+    private var comboBannerTimer = 0f
+    private var comboBannerKey = 0
+
+    var camX = 400f
+    var camY = 400f
+    var camZ = 1.0f
+    var camFree = false
+    private var camSkyPx = 0f
+    private var camZoomBeforeJump: Float? = null
+
+    private var moveDir = 0
+    private var viewWidthDp = 800f
+    private var viewHeightDp = 450f
+    private var density = context.resources.displayMetrics.density
+
+    private val stars = mutableListOf<Star>()
+    private var nowMs = System.nanoTime() / 1_000_000L
+    private var lastNowMs = nowMs
+    private var lastUiEmitMs = 0L
+    private var disposed = false
+
+    // Reusable Paints
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val textStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val clearXfer = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    private val srcAtopXfer = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+
+    init {
+        generateTerrain()
+        generateStars()
+        val lineup = buildList {
+            teams.first.forEach { add(it to 0) }
+            teams.second.forEach { add(it to 1) }
+        }
+        val spawnXs = rollSpawnPositions(lineup.size)
+        fighters = lineup.mapIndexed { i, (runtime, team) ->
+            createFighter(i, team, runtime, spawnXs[i], if (team == 0) 1 else -1)
+        }
+        for (f in fighters) {
+            nearestEnemy(f)?.let { foe ->
+                f.dir = if (foe.x >= f.x) 1 else -1
+            }
+        }
+        focus = intArrayOf(0, teamSize.coerceAtMost(fighters.lastIndex))
+        camX = fighters[0].x + 80f
+        camY = fighters[0].y - 95f
+        camZ = getDefaultZoom()
+        startTurn(first = true)
+        emitUi(force = true)
+    }
+
+    fun updateViewportSize(widthPx: Int, heightPx: Int, densityVal: Float) {
+        density = max(1f, densityVal)
+        viewWidthDp = max(1f, widthPx / density)
+        viewHeightDp = max(1f, heightPx / density)
+        if (!camFree) {
+            camZ = getDefaultZoom()
+        }
+    }
+
+    private fun rollSpawnPositions(count: Int): List<Float> {
+        if (count <= 2) return listOf(320f, (WORLD_W - 320).toFloat())
+        val laneW = (WORLD_W - SPAWN_MARGIN * 2f) / count
+        val xs = (0 until count).map { i ->
+            (SPAWN_MARGIN + laneW * (i + 0.5f) + (Random.nextFloat() - 0.5f) * laneW * 0.5f)
+        }.toMutableList()
+        xs.shuffle()
+        return xs
+    }
+
+    private fun livingEnemies(f: FighterEntity): List<FighterEntity> = fighters.filter { it.team != f.team && it.hp > 0f }
+    private fun nearestEnemy(f: FighterEntity): FighterEntity? = livingEnemies(f).minByOrNull { abs(it.x - f.x) }
+    private fun teamMembers(team: Int): List<FighterEntity> = fighters.filter { it.team == team }
+    private fun isTeamAlive(team: Int): Boolean = teamMembers(team).any { it.hp > 0f }
+    private fun teamHpRatio(team: Int): Float {
+        val members = teamMembers(team)
+        val max = members.sumOf { it.maxHp }.coerceAtLeast(1)
+        val cur = members.sumOf { it.hp.toDouble() }.toFloat()
+        return cur / max
+    }
+
+    private fun isAiTurn(): Boolean = mode == GameMode.IA && activeTeam == 1
+    private fun getMaxRounds(): Int = if (teamSize > 1) MAX_ROUNDS_TEAM else MAX_ROUNDS
+    private fun isOffMap(f: FighterEntity): Boolean = f.y > WORLD_H + 70f
+
+    private fun createFighter(
+        index: Int,
+        team: Int,
+        runtime: LoadedNinjaRuntime,
+        x: Float,
+        dir: Int,
+    ): FighterEntity {
+        val combat = runtime.entry.combat
+        val idleSlug = CombatParser.resolveRoleAnimationSlug(runtime.roles, runtime.animations.keys, AnimRoleKey.IDLE) ?: "idle"
+        return FighterEntity(
+            index = index,
+            team = team,
+            runtime = runtime,
+            x = x,
+            y = findGroundY(x),
+            dir = dir,
+            hp = combat.maxHp.toFloat(),
+            maxHp = combat.maxHp,
+            animSlug = idleSlug,
+            animStartMs = nowMs,
+        )
+    }
+
+    private fun generateStars() {
+        stars.clear()
+        for (i in 0 until 65) {
+            stars.add(
+                Star(
+                    x = Random.nextFloat(),
+                    y = Random.nextFloat() * 0.58f,
+                    r = 0.7f + Random.nextFloat() * 1.5f,
+                    a = 0.25f + Random.nextFloat() * 0.6f,
+                )
+            )
+        }
+    }
+
+    private fun generateTerrain() {
+        val g = terrainCanvas
+        g.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        val p1 = Random.nextFloat() * (PI * 2.0).toFloat()
+        val p2 = Random.nextFloat() * (PI * 2.0).toFloat()
+        fun heightAt(x: Float): Float =
+            WORLD_H * 0.62f +
+                sin(x / 250f + p1) * 56f +
+                sin(x / 95f + p2) * 20f +
+                sin(x / 36f) * 4f
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(
+            0f, WORLD_H * 0.42f, 0f, WORLD_H.toFloat(),
+            intArrayOf(
+                Color.parseColor("#594430"),
+                Color.parseColor("#413124"),
+                Color.parseColor("#29201A"),
+                Color.parseColor("#171210"),
+            ),
+            floatArrayOf(0f, 0.28f, 0.68f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        val path = Path().apply {
+            moveTo(0f, WORLD_H.toFloat())
+            var x = 0f
+            while (x <= WORLD_W) {
+                lineTo(x, heightAt(x))
+                x += 6f
+            }
+            lineTo(WORLD_W.toFloat(), WORLD_H.toFloat())
+            close()
+        }
+        g.drawPath(path, p)
+
+        // Rock strata ellipses clipped inside terrain
+        val strataPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(10, 255, 232, 195)
+            xfermode = srcAtopXfer
+        }
+        for (i in 0 until 18) {
+            val rx = Random.nextFloat() * WORLD_W
+            val ry = WORLD_H * 0.55f + Random.nextFloat() * (WORLD_H * 0.42f)
+            val rw = 28f + Random.nextFloat() * 70f
+            val rh = 6f + Random.nextFloat() * 12f
+            g.drawOval(rx - rw, ry - rh, rx + rw, ry + rh, strataPaint)
+        }
+
+        // Grass ridge
+        val grassPath = Path()
+        val rimPath = Path()
+        var x = 0f
+        while (x <= WORLD_W) {
+            val hy = heightAt(x)
+            if (x == 0f) {
+                grassPath.moveTo(x, hy + 4f)
+                rimPath.moveTo(x, hy + 1f)
+            } else {
+                grassPath.lineTo(x, hy + 4f)
+                rimPath.lineTo(x, hy + 1f)
+            }
+            x += 6f
+        }
+        val grassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 9f
+            color = Color.parseColor("#4B8B3B")
+        }
+        g.drawPath(grassPath, grassPaint)
+
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            color = Color.parseColor("#73B85A")
+        }
+        g.drawPath(rimPath, rimPaint)
+        refreshTerrainMask()
+    }
+
+    private fun refreshTerrainMask() {
+        terrainBitmap.getPixels(terrainMask, 0, WORLD_W, 0, 0, WORLD_W, WORLD_H)
+    }
+
+    private fun isSolid(x: Float, y: Float): Boolean {
+        val xi = x.toInt()
+        val yi = y.toInt()
+        if (xi < 0 || xi >= WORLD_W || yi < 0 || yi >= WORLD_H) return false
+        return ((terrainMask[yi * WORLD_W + xi] ushr 24) and 0xFF) > 100
+    }
+
+    private fun findGroundY(x: Float): Float {
+        var y = 0f
+        while (y < WORLD_H && !isSolid(x, y)) y += 1f
+        return y
+    }
+
+    private fun carveCrater(x: Float, y: Float, radius: Float) {
+        val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = clearXfer
+        }
+        terrainCanvas.drawCircle(x, y, radius, erasePaint)
+
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+            color = Color.argb(184, 20, 12, 8)
+            xfermode = srcAtopXfer
+        }
+        terrainCanvas.drawCircle(x, y, radius + 3f, rimPaint)
+        refreshTerrainMask()
+    }
+
+    /* ---------- Public Controls ---------- */
+
+    fun setMoveDirection(dir: Int) {
+        moveDir = dir.coerceIn(-1, 1)
+    }
+
+    fun selectAction(choice: ActionChoice) {
+        val f = fighters[turnIndex]
+        if (phase != BattlePhase.AIM || isAiTurn()) return
+        when (choice) {
+            ActionChoice.ULTIMATE -> {
+                if (f.chakra < 100f || f.seal > 0) return
+                f.armedAction = if (f.armedAction == ActionChoice.ULTIMATE) ActionChoice.ATTACK else ActionChoice.ULTIMATE
+                audioEngine.playSynth(SynthKind.CHARGE)
+            }
+            ActionChoice.SKILL -> {
+                val cost = f.runtime.entry.combat.skill.chakraCost
+                if (f.chakra < cost || f.seal > 0) return
+                f.armedAction = if (f.armedAction == ActionChoice.SKILL) ActionChoice.ATTACK else ActionChoice.SKILL
+                audioEngine.playSynth(SynthKind.CHARGE)
+            }
+            ActionChoice.ATTACK -> f.armedAction = ActionChoice.ATTACK
+        }
+        emitUi(true)
+    }
+
+    fun finishCutInVideo() {
+        val pending = cutInPending ?: return
+        cutInPending = null
+        pending.ribbonRunnable?.let { mainHandler.removeCallbacks(it) }
+        pending.safetyRunnable?.let { mainHandler.removeCallbacks(it) }
+        emitUi(true)
+        pending.onDone()
+    }
+
+    fun centerCameraOnActive() {
+        camFree = false
+        camZ = getDefaultZoom()
+    }
+
+    private fun getDefaultZoom(): Float {
+        val minZ = max(viewWidthDp / WORLD_W, viewHeightDp / WORLD_H)
+        return min(1.12f, max(minZ, viewHeightDp / 410f))
+    }
+
+    fun dispose() {
+        disposed = true
+        cutInPending?.let { p ->
+            p.ribbonRunnable?.let { mainHandler.removeCallbacks(it) }
+            p.safetyRunnable?.let { mainHandler.removeCallbacks(it) }
+        }
+        cutInPending = null
+        if (!terrainBitmap.isRecycled) terrainBitmap.recycle()
+    }
+
+    /* ---------- Touch Input Handlers ---------- */
+
+    fun isAimHitOnActive(sxDp: Float, syDp: Float): Boolean {
+        if (phase != BattlePhase.AIM || isAiTurn() || fighters[turnIndex].lockSec > 0f) return false
+        val active = fighters[turnIndex]
+        val activeSx = (active.x - camX) * camZ + viewWidthDp / 2f
+        val activeSy = (active.y - active.runtime.bodyHeight * 0.5f - camY) * camZ + viewHeightDp / 2f
+        return hypot(sxDp - activeSx, syDp - activeSy) < 115f
+    }
+
+    fun updateAimFromScreenDp(sxDp: Float, syDp: Float) {
+        val active = fighters[turnIndex]
+        val origin = getLaunchOrigin(active)
+        val wx = (sxDp - viewWidthDp / 2f) / camZ + camX
+        val wy = (syDp - viewHeightDp / 2f) / camZ + camY
+        val dx = origin.first - wx
+        val dy = origin.second - wy
+        val angle = atan2(dy, dx)
+        val power = min(1f, hypot(dx, dy) / 155f)
+        active.dir = if (cos(angle) >= 0f) 1 else -1
+        aim = AimState(angle, power)
+    }
+
+    fun releaseAim(fireIfReady: Boolean) {
+        val currentAim = aim
+        if (fireIfReady && currentAim != null && currentAim.power > 0.12f && phase == BattlePhase.AIM) {
+            fireShot()
+        } else {
+            aim = null
+        }
+    }
+
+    fun cancelAim() {
+        aim = null
+    }
+
+    fun panCameraDp(dxDp: Float, dyDp: Float) {
+        camFree = true
+        camX -= dxDp / camZ
+        camY -= dyDp / camZ
+    }
+
+    fun setZoom(newZoom: Float) {
+        camFree = true
+        val minZ = max(viewWidthDp / WORLD_W, viewHeightDp / WORLD_H)
+        camZ = newZoom.coerceIn(minZ, 2.6f)
+    }
+
+    /* ---------- Animation & Timeline ---------- */
+
+    private fun getFighterAnim(f: FighterEntity, slug: String? = null): CompiledAnimation? {
+        return f.runtime.animations[slug ?: f.animSlug]
+            ?: f.runtime.animations[f.runtime.roles.idle ?: "idle"]
+            ?: f.runtime.animations.values.firstOrNull()
+    }
+
+    private fun playFighterRole(
+        f: FighterEntity,
+        role: AnimRoleKey,
+        loop: Boolean = false,
+        lockSec: Float? = null,
+        preferredSlug: String? = null,
+        actionEventOverride: AnimRoleKey? = null,
+        suppressTimelineEvents: Boolean = false,
+        strike: TimelineStrikeContext? = null,
+    ): CompiledAnimation? {
+        val avail = f.runtime.animations.keys
+        val slug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, avail, role, preferredSlug)
+            ?: f.runtime.roles.idle ?: "idle"
+        val anim = getFighterAnim(f, slug)
+        f.animSlug = slug
+        f.animStartMs = nowMs
+        f.animLoop = loop
+        val animDurSec = if (anim != null) anim.durationMs / 1000f else 0.6f
+        f.lockSec = lockSec ?: if (loop) 0f else animDurSec
+
+        val emptyEv = AnimationEventsTimelineMs()
+        val baseEv = anim?.eventsMs ?: emptyEv
+        val overrideEv = actionEventOverride?.let { f.runtime.actionEvents[it] }
+        val hasBaseEv = baseEv.hits.isNotEmpty() || baseEv.particles.isNotEmpty() ||
+            baseEv.sounds.isNotEmpty() || baseEv.videos.isNotEmpty()
+        val events = when {
+            suppressTimelineEvents -> emptyEv
+            hasBaseEv -> baseEv
+            else -> overrideEv ?: emptyEv
+        }
+
+        val finalStrike = strike?.let { st ->
+            val animDurMs = max(250, anim?.durationMs ?: 700)
+            var rawHits = anim?.impactMs ?: events.hits.map { it.timeMs }
+            if (rawHits.isEmpty()) {
+                val targetParts = events.particles.filter { it.anchorMode == "target" }
+                if (targetParts.isNotEmpty()) {
+                    val maxTargetMs = targetParts.maxOf { it.timeMs }
+                    val extraFinisher = events.particles
+                        .filter { it.anchorMode == "attacker" && it.timeMs > maxTargetMs + 120 }
+                        .map { max(80, it.timeMs) }
+                    rawHits = (targetParts.map { max(80, it.timeMs) } + extraFinisher).sorted()
+                } else {
+                    val actionParts = events.particles.filter { it.anchorMode != "screen" }
+                    val minClimaxMs = max(240, (animDurMs * 0.25f).roundToInt())
+                    val maxPartMs = actionParts.maxOfOrNull { it.timeMs } ?: 0
+                    rawHits = if (actionParts.isNotEmpty() && maxPartMs >= minClimaxMs) {
+                        actionParts.map { max(80, it.timeMs) }
+                    } else {
+                        val fallbackMs = (animDurMs * 0.48f).roundToInt().coerceIn(240, max(280, animDurMs - 160))
+                        listOf(fallbackMs)
+                    }
+                }
+            }
+            val grouped = mutableListOf<Int>()
+            for (ms in rawHits.sorted()) {
+                if (grouped.isEmpty() || ms - grouped.last() > 40) grouped.add(ms)
+            }
+            st.copy(hitTimestampsMs = grouped)
+        }
+
+        f.timeline = ActiveTimeline(events = events, strike = finalStrike)
+        tickFighterTimeline(f)
+        return anim
+    }
+
+    private fun getEffectDurationMs(runtime: LoadedNinjaRuntime, spineId: String, effectAnim: String): Int {
+        lookupEffectSheet(runtime, spineId, effectAnim)?.let { return max(200, it.durationMs) }
+        val sp = runtime.legacySpineEffects[spineId]
+            ?: runtime.legacySpineEffects[spineId.lowercase()]
+            ?: runtime.legacySpineEffects[CombatParser.toGameSlug(spineId, "effect")]
+        val sec = sp?.dur?.get(effectAnim)
+        return if (sec != null) max(200, (sec * 1000f).roundToInt()) else 520
+    }
+
+    private fun computeStrikeDurationSec(att: FighterEntity, anim: CompiledAnimation?): Float {
+        var maxMs = max(450, anim?.durationMs ?: 650)
+        val tl = att.timeline
+        val ev = tl?.events
+        if (ev != null) {
+            for (p in ev.particles) {
+                maxMs = max(maxMs, p.timeMs + min(1200, getEffectDurationMs(att.runtime, p.spineId, p.effectAnim)))
+            }
+            for (h in ev.hits) {
+                maxMs = max(maxMs, h.timeMs + min(900, getEffectDurationMs(att.runtime, h.spineId, h.effectAnim)))
+            }
+            for (s in ev.sounds) {
+                maxMs = max(maxMs, min(2200, s.timeMs + 140))
+            }
+            tl.strike?.hitTimestampsMs?.forEach { tMs ->
+                maxMs = max(maxMs, tMs + 220)
+            }
+        }
+        return (maxMs / 1000f).coerceIn(0.5f, 2.6f)
+    }
+
+    private fun lookupEffectSheet(runtime: LoadedNinjaRuntime, spineId: String, effectAnim: String): CompiledAnimation? {
+        return runtime.effects["$spineId/$effectAnim"]
+            ?: runtime.effects["${spineId.lowercase()}/${effectAnim.lowercase()}"]
+            ?: runtime.effects["${CombatParser.toGameSlug(spineId, "effect")}/${CombatParser.toGameSlug(effectAnim, "anim")}"]
+    }
+
+    private fun spawnStudioEffect(
+        owner: FighterEntity,
+        spineId: String,
+        effectAnim: String,
+        layer: String,
+        anchorMode: String,
+        targetFighter: FighterEntity? = null,
+    ): Boolean {
+        val anchorFighter = if (anchorMode == "target" && targetFighter != null) targetFighter else owner
+        val resolvedDir = if (anchorMode == "screen") 1 else owner.dir
+        val resolvedFighterIdx = if (anchorMode == "world" || anchorMode == "screen") null else anchorFighter.index
+        val sheet = lookupEffectSheet(owner.runtime, spineId, effectAnim)
+        if (sheet != null && sheet.pages.isNotEmpty()) {
+            effects.add(
+                ActiveEffectInstance(
+                    id = nextEffectId++,
+                    kind = "spritesheet",
+                    layer = layer,
+                    anchorMode = anchorMode,
+                    fighterIndex = resolvedFighterIdx,
+                    worldX = anchorFighter.x,
+                    worldY = anchorFighter.y,
+                    dir = resolvedDir,
+                    nativeFacing = owner.runtime.facing,
+                    charWorldScale = owner.runtime.charWorldScale,
+                    startMs = nowMs,
+                    durationMs = max(120, sheet.durationMs).toLong(),
+                    sheetAnim = sheet,
+                )
+            )
+            return true
+        }
+        val sp = owner.runtime.legacySpineEffects[spineId]
+            ?: owner.runtime.legacySpineEffects[spineId.lowercase()]
+            ?: owner.runtime.legacySpineEffects[CombatParser.toGameSlug(spineId, "effect")]
+        if (sp != null && sp.anims.containsKey(effectAnim)) {
+            val durMs = max(180, ((sp.dur[effectAnim] ?: 0.7f) * 1000f).roundToInt()).toLong()
+            effects.add(
+                ActiveEffectInstance(
+                    id = nextEffectId++,
+                    kind = "legacy-spine",
+                    layer = layer,
+                    anchorMode = anchorMode,
+                    fighterIndex = resolvedFighterIdx,
+                    worldX = anchorFighter.x,
+                    worldY = anchorFighter.y,
+                    dir = resolvedDir,
+                    nativeFacing = owner.runtime.facing,
+                    charWorldScale = owner.runtime.charWorldScale,
+                    startMs = nowMs,
+                    durationMs = durMs,
+                    spineData = sp,
+                    spineAnimName = effectAnim,
+                )
+            )
+            return true
+        }
+        return false
+    }
+
+    private fun playSoundByName(runtime: LoadedNinjaRuntime, soundName: String) {
+        val stem = soundName.replace(Regex("\\.(mp3|ogg|wav)$", RegexOption.IGNORE_CASE), "")
+        val sid = runtime.soundIds[soundName]
+            ?: runtime.soundIds[stem]
+            ?: runtime.soundIds[stem.lowercase()]
+            ?: runtime.soundIds[CombatParser.toGameSlug(stem, "sfx")]
+        audioEngine.playBuffer(sid, 0.56f)
+    }
+
+    private fun tickFighterTimeline(f: FighterEntity) {
+        val tl = f.timeline ?: return
+        val elapsedMs = max(0L, nowMs - f.animStartMs).toInt()
+
+        tl.events.particles.forEachIndexed { idx, pEv ->
+            if (!tl.firedParticles.contains(idx) && elapsedMs >= pEv.timeMs) {
+                tl.firedParticles.add(idx)
+                val targetIdx = tl.strike?.targetIdx
+                spawnStudioEffect(
+                    owner = f,
+                    spineId = pEv.spineId,
+                    effectAnim = pEv.effectAnim,
+                    layer = pEv.layer,
+                    anchorMode = pEv.anchorMode,
+                    targetFighter = targetIdx?.let { fighters[it] },
+                )
+            }
+        }
+
+        tl.events.hits.forEachIndexed { idx, hEv ->
+            if (!tl.firedParticles.contains(10000 + idx) && elapsedMs >= hEv.timeMs) {
+                tl.firedParticles.add(10000 + idx)
+                val target = tl.strike?.let { fighters[it.targetIdx] } ?: nearestEnemy(f) ?: f
+                spawnStudioEffect(
+                    owner = f,
+                    spineId = hEv.spineId,
+                    effectAnim = hEv.effectAnim,
+                    layer = hEv.layer,
+                    anchorMode = "target",
+                    targetFighter = target,
+                )
+            }
+        }
+
+        tl.events.sounds.forEachIndexed { idx, sEv ->
+            if (!tl.firedSounds.contains(idx) && elapsedMs >= sEv.timeMs) {
+                tl.firedSounds.add(idx)
+                playSoundByName(f.runtime, sEv.soundName)
+            }
+        }
+
+        tl.strike?.let { st ->
+            val target = fighters[st.targetIdx]
+            val totalBeats = max(1, st.hitTimestampsMs.size)
+            st.hitTimestampsMs.forEachIndexed { beatIdx, hitMs ->
+                if (!st.firedHitIndices.contains(beatIdx) && elapsedMs >= hitMs) {
+                    st.firedHitIndices.add(beatIdx)
+                    deliverSynchronizedHitBeat(f, target, st, totalBeats, beatIdx == totalBeats - 1)
+                }
+            }
+        }
+    }
+
+    private fun deliverSynchronizedHitBeat(
+        att: FighterEntity,
+        tg: FighterEntity,
+        st: TimelineStrikeContext,
+        totalBeats: Int,
+        isFinalBeat: Boolean,
+    ) {
+        val baseSlice = st.totalDamage / totalBeats
+        val remainder = st.totalDamage - baseSlice * totalBeats
+        var dmg = baseSlice + if (isFinalBeat) remainder else 0
+        if (tg.shield > 0 && dmg > 0) {
+            val absorbed = min(tg.shield, dmg)
+            tg.shield -= absorbed
+            dmg -= absorbed
+        }
+        tg.hp = max(0f, tg.hp - dmg)
+        tg.hitFlash = 0.16f
+        att.totalDamage += dmg
+        att.biggestHit = max(att.biggestHit, st.totalDamage)
+
+        val hitX = tg.x + (Random.nextFloat() - 0.5f) * 18f
+        val hitY = tg.y - tg.runtime.bodyHeight * 0.55f
+
+        dmgNumbers.add(
+            DamageNumber(
+                x = hitX,
+                y = tg.y - tg.runtime.bodyHeight - 6f,
+                value = "$dmg${if (st.isCrit && isFinalBeat) "!" else ""}",
+                life = 1.35f,
+                big = st.isBig && isFinalBeat,
+                crit = st.isCrit && isFinalBeat,
+                color = Color.parseColor(if (st.isCrit) "#FEF08A" else if (st.isBig) "#FDE047" else "#FBBF24"),
+            )
+        )
+
+        val hitInc = if (st.actionKind == AnimRoleKey.ULTIMATE) max(3, (18f / totalBeats).roundToInt()) else 1
+        addHits(hitInc)
+
+        val nat = att.runtime.entry.combat.nature
+        spawnImpactSparks(hitX, hitY, st.isBig && isFinalBeat, nat)
+        particles.add(
+            SimpleParticle(
+                kind = "ring",
+                x = tg.x,
+                y = hitY,
+                vx = 0f,
+                vy = 0f,
+                g = 0f,
+                life = 0.24f,
+                maxLife = 0.24f,
+                r = 6f,
+                growR = if (isFinalBeat) 155f else 105f,
+                lineW = if (isFinalBeat) 3.5f else 2.2f,
+                color = CombatParser.NATURE_COLORS_INT[nat] ?: Color.parseColor("#FDE047"),
+            )
+        )
+        shake = max(shake, if (st.isBig && isFinalBeat) 0.52f else 0.26f)
+        audioEngine.playSynth(if (st.isBig && isFinalBeat) SynthKind.BIG_HIT else SynthKind.HIT)
+
+        if (!isFinalBeat) {
+            if (!tg.air && tg.hp > 0f) {
+                playFighterRole(tg, AnimRoleKey.HURT, loop = false, lockSec = 0.34f, actionEventOverride = AnimRoleKey.HURT)
+            }
+            return
+        }
+
+        st.finalImpactApplied = true
+        val craterR = when (st.actionKind) {
+            AnimRoleKey.ULTIMATE -> 82f
+            AnimRoleKey.SKILL -> 62f
+            AnimRoleKey.CHASE -> 32f
+            else -> 48f
+        }
+        val groundY = findGroundY(tg.x)
+        if (abs(tg.y - groundY) < 42f) {
+            carveCrater(tg.x, groundY, craterR)
+            spawnTerrainBurst(tg.x, groundY, true, nat)
+        } else {
+            spawnImpactSparks(tg.x, hitY, true, nat)
+        }
+        if (att.timeline?.events?.hits.isNullOrEmpty() || st.actionKind == AnimRoleKey.CHASE) {
+            spawnBeams(tg.x, hitY, att.dir)
+        }
+        applyHitState(tg, st.causesState, att)
+
+        val appliedLabels = mutableListOf<String>()
+        for (eff in st.statusEffects) {
+            if (Random.nextFloat() > eff.chance) continue
+            when (eff.kind) {
+                StatusEffectKind.BURN -> { tg.burn = max(tg.burn, eff.turns); appliedLabels.add("Chamas") }
+                StatusEffectKind.POISON -> { tg.poison = max(tg.poison, eff.turns); appliedLabels.add("Veneno") }
+                StatusEffectKind.PARALYSIS -> { tg.paralysis = max(tg.paralysis, eff.turns); appliedLabels.add("Paralisia") }
+                StatusEffectKind.SEAL -> { tg.seal = max(tg.seal, eff.turns); appliedLabels.add("Selado") }
+                StatusEffectKind.SLOW -> { tg.slow = max(tg.slow, eff.turns); appliedLabels.add("Lento") }
+                StatusEffectKind.HEAL -> {
+                    att.hp = min(att.maxHp.toFloat(), att.hp + eff.potency)
+                    dmgNumbers.add(
+                        DamageNumber(
+                            x = att.x,
+                            y = att.y - att.runtime.bodyHeight - 10f,
+                            value = "+${eff.potency}",
+                            life = 1.3f,
+                            big = false,
+                            crit = false,
+                            color = Color.parseColor("#4ADE80"),
+                        )
+                    )
+                    appliedLabels.add("Cura")
+                }
+                StatusEffectKind.SHIELD -> { tg.let { att.shield += eff.potency }; appliedLabels.add("Escudo") }
+            }
+        }
+
+        if (st.actionKind == AnimRoleKey.CHASE) {
+            val label = if (teamSize > 1) "${att.runtime.entry.name.split(" ")[0]} · ${st.hitLabel}" else st.hitLabel
+            showComboBanner(st.causesState, label, st.comboCount)
+        }
+
+        val suffix = if (appliedLabels.isNotEmpty()) " · ${appliedLabels.joinToString(" · ")}" else ""
+        val prefix = when (st.actionKind) {
+            AnimRoleKey.ULTIMATE -> "ÔGI · "
+            AnimRoleKey.CHASE -> "PERSEGUIÇÃO · "
+            AnimRoleKey.SKILL -> "JUTSU · "
+            else -> ""
+        }
+        pushCallout(
+            "$prefix${CombatParser.CHASE_STATE_LABELS[st.causesState]}$suffix",
+            tg.x,
+            tg.y - tg.runtime.bodyHeight * 0.85f,
+            Color.parseColor(if (st.actionKind == AnimRoleKey.CHASE) "#7DD3FC" else "#FDE047"),
+        )
+        emitUi(true)
+    }
+
+    private fun applyHitState(tg: FighterEntity, state: ChaseState, att: FighterEntity) {
+        tg.chaseState = state
+        particles.add(
+            SimpleParticle(
+                kind = "ring",
+                x = tg.x,
+                y = tg.y - tg.runtime.bodyHeight * 0.5f,
+                vx = 0f,
+                vy = 0f,
+                g = 0f,
+                life = 0.3f,
+                maxLife = 0.3f,
+                r = 8f,
+                growR = 160f,
+                lineW = 3f,
+                color = Color.WHITE,
+            )
+        )
+        val pushDir = if (att.x < tg.x) 1 else -1
+        when (state) {
+            ChaseState.FALL -> {
+                playFighterRole(tg, AnimRoleKey.FALL, loop = false, lockSec = 1.0f, actionEventOverride = AnimRoleKey.HURT)
+            }
+            ChaseState.BACK -> {
+                tg.vx = pushDir * 310f
+                tg.vy = CombatParser.CHASE_LAUNCH_VY[ChaseState.BACK] ?: -180f
+                tg.air = true
+                playFighterRole(tg, AnimRoleKey.HURT, loop = false, lockSec = 0.65f, actionEventOverride = AnimRoleKey.HURT)
+            }
+            else -> {
+                tg.vy = CombatParser.CHASE_LAUNCH_VY[state] ?: -380f
+                tg.vx = pushDir * 64f
+                tg.air = true
+                playFighterRole(tg, AnimRoleKey.FLY, loop = true, lockSec = 0f, actionEventOverride = AnimRoleKey.HURT)
+            }
+        }
+    }
+
+    /* ---------- Turn & Combat Flow ---------- */
+
+    private fun advanceTurn(first: Boolean) {
+        if (!first) activeTeam = if (activeTeam == 0) 1 else 0
+        val team = activeTeam
+        val members = teamMembers(team)
+        for (step in 1..members.size) {
+            val slot = (turnCursor[team] + step) % members.size
+            if (members[slot].hp > 0f) {
+                turnCursor[team] = slot
+                turnIndex = members[slot].index
+                focus[team] = turnIndex
+                break
+            }
+        }
+        val enemyTeam = if (team == 0) 1 else 0
+        if (fighters[focus[enemyTeam]].hp <= 0f) {
+            teamMembers(enemyTeam).firstOrNull { it.hp > 0f }?.let { focus[enemyTeam] = it.index }
+        }
+    }
+
+    private fun startTurn(first: Boolean = false) {
+        advanceTurn(first)
+        round++
+        wind = ((Random.nextFloat() * 2f - 1f) * 80f).roundToInt() / 10f
+        timerSec = TURN_TIME_SEC
+        camFree = false
+        aim = null
+        aiPlan = null
+        val active = fighters[turnIndex]
+        active.moveUsed = 0f
+        active.armedAction = ActionChoice.ATTACK
+
+        if (active.burn > 0 && active.hp > 0f) {
+            active.burn--
+            val dot = 5
+            active.hp = max(0f, active.hp - dot)
+            pushCallout("Chamas -$dot", active.x, active.y - active.runtime.bodyHeight, Color.parseColor("#FB923C"))
+            dmgNumbers.add(
+                DamageNumber(active.x, active.y - active.runtime.bodyHeight - 10f, "-$dot", 1.2f, false, false, Color.parseColor("#FB923C"))
+            )
+        }
+        if (active.poison > 0 && active.hp > 0f) {
+            active.poison--
+            val dot = 4
+            active.hp = max(0f, active.hp - dot)
+            pushCallout("Veneno -$dot", active.x, active.y - active.runtime.bodyHeight - 18f, Color.parseColor("#A855F7"))
+        }
+        if (active.slow > 0) active.slow--
+        if (active.seal > 0) active.seal--
+
+        if (round > getMaxRounds()) {
+            val r0 = teamHpRatio(0)
+            val r1 = teamHpRatio(1)
+            for (f in fighters) {
+                if (r0 == r1 || f.team == (if (r0 > r1) 1 else 0)) f.hp = 0f
+            }
+        }
+        if (active.hp <= 0f) {
+            phase = BattlePhase.AFTER
+            afterTimer = 1.0f
+            emitUi(true)
+            return
+        }
+        if (active.paralysis > 0) {
+            active.paralysis--
+            pushCallout("Paralisado!", active.x, active.y - active.runtime.bodyHeight, Color.parseColor("#FDE047"))
+            phase = BattlePhase.AFTER
+            afterTimer = 1.1f
+            emitUi(true)
+            return
+        }
+        if (active.seal == 0) {
+            active.chakra = min(100f, active.chakra + 20f)
+        }
+        nearestEnemy(active)?.let { foe -> active.dir = if (foe.x >= active.x) 1 else -1 }
+
+        if (isAiTurn()) {
+            planAiShot()
+        } else {
+            phase = BattlePhase.AIM
+        }
+        emitUi(true)
+    }
+
+    private fun planAiShot() {
+        phase = BattlePhase.AI
+        val ai = fighters[turnIndex]
+        ai.armedAction = when {
+            ai.chakra >= 100f && ai.seal == 0 -> ActionChoice.ULTIMATE
+            ai.runtime.entry.combat.hasDistinctSkill &&
+                ai.chakra >= ai.runtime.entry.combat.skill.chakraCost &&
+                ai.seal == 0 &&
+                Random.nextFloat() < 0.45f -> ActionChoice.SKILL
+            else -> ActionChoice.ATTACK
+        }
+        val origin = getLaunchOrigin(ai)
+        val best = livingEnemies(ai).map { target ->
+            val shot = solveAiShot(origin, target)
+            val reachable = shot.third < max(26f, target.runtime.bodyWidth * 0.5f)
+            val wounded = 1f - target.hp / target.maxHp
+            val alreadyAirborne = if (target.air) 0.15f else 0f
+            val score = (if (reachable) 10f else -shot.third / 100f) + wounded * 2f + alreadyAirborne + Random.nextFloat() * 0.5f
+            shot to score
+        }.maxByOrNull { it.second }?.first ?: Triple((-PI * 0.72).toFloat(), 0.7f, 1e9f)
+
+        val jitter = (Random.nextFloat() - 0.5f) * 0.09f
+        aiPlan = AiPlan(
+            angle = best.first + jitter,
+            power = (best.second * (1f + jitter * 0.65f)).coerceIn(0.2f, 1f),
+            delay = 1.35f,
+        )
+    }
+
+    private fun solveAiShot(origin: Pair<Float, Float>, target: FighterEntity): Triple<Float, Float, Float> {
+        val tx = target.x
+        val ty = target.y - target.runtime.bodyHeight * 0.5f
+        var bestAngle = (-PI * 0.72).toFloat()
+        var bestPower = 0.7f
+        var bestDist = 1e9f
+        for (i in 0 until 130) {
+            val right = tx > origin.first
+            val angle = if (right) {
+                -(0.18f + Random.nextFloat() * 1.2f)
+            } else {
+                (-PI).toFloat() + (0.18f + Random.nextFloat() * 1.2f)
+            }
+            val power = 0.28f + Random.nextFloat() * 0.72f
+            val speed = 260f + 760f * power
+            var x = origin.first
+            var y = origin.second
+            var vx = cos(angle) * speed
+            var vy = sin(angle) * speed
+            var minDist = 1e9f
+            for (step in 0 until 360) {
+                vx += (wind * 14f) / 60f
+                vy += GRAVITY / 60f
+                x += vx / 60f
+                y += vy / 60f
+                minDist = min(minDist, hypot(x - tx, y - ty))
+                if (isSolid(x, y) || y > WORLD_H + 180f) break
+            }
+            if (minDist < bestDist) {
+                bestAngle = angle
+                bestPower = power
+                bestDist = minDist
+            }
+        }
+        return Triple(bestAngle, bestPower, bestDist)
+    }
+
+    private fun getLaunchOrigin(f: FighterEntity): Pair<Float, Float> {
+        val slug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, f.runtime.animations.keys, AnimRoleKey.ATTACK)
+        val anim = getFighterAnim(f, slug)
+        val sampleMs = if (anim != null) (anim.durationMs * 0.35f).roundToInt().toLong() else 0L
+        return SpriteAnimator.sampleEmitterWorldPosition(
+            anim = anim,
+            elapsedMs = sampleMs,
+            worldX = f.x,
+            worldY = f.y,
+            dir = f.dir,
+            nativeFacing = f.runtime.facing,
+            charWorldScale = f.runtime.charWorldScale,
+            bodyHeight = f.runtime.bodyHeight,
+        )
+    }
+
+    private fun fireShot() {
+        val currentAim = aim ?: return
+        val f = fighters[turnIndex]
+        val speed = 260f + 760f * currentAim.power
+        f.dir = if (cos(currentAim.angle) >= 0f) 1 else -1
+        val anim = playFighterRole(f, AnimRoleKey.ATTACK, loop = false, lockSec = 0.28f, suppressTimelineEvents = true)
+        val origin = SpriteAnimator.sampleEmitterWorldPosition(
+            anim = anim,
+            elapsedMs = if (anim != null) (anim.durationMs * 0.35f).roundToInt().toLong() else 0L,
+            worldX = f.x,
+            worldY = f.y,
+            dir = f.dir,
+            nativeFacing = f.runtime.facing,
+            charWorldScale = f.runtime.charWorldScale,
+            bodyHeight = f.runtime.bodyHeight,
+        )
+        spawnMuzzleBurst(origin.first, origin.second, currentAim.angle, f.runtime.entry.combat.nature)
+        audioEngine.playSynth(SynthKind.LAUNCH)
+        projectile = Projectile(
+            x = origin.first,
+            y = origin.second,
+            vx = cos(currentAim.angle) * speed,
+            vy = sin(currentAim.angle) * speed,
+            actionChoice = f.armedAction,
+        )
+        phase = BattlePhase.FLY
+        aim = null
+        camFree = false
+        emitUi(true)
+    }
+
+    private fun onProjectileImpact(x: Float, y: Float, hitFighter: FighterEntity?) {
+        val att = fighters[turnIndex]
+        val actionChoice = projectile?.actionChoice ?: att.armedAction
+        val isUlt = hitFighter != null && actionChoice == ActionChoice.ULTIMATE && att.chakra >= 100f
+        val isSkill = hitFighter != null && !isUlt && actionChoice == ActionChoice.SKILL && att.chakra >= att.runtime.entry.combat.skill.chakraCost
+        val nature = att.runtime.entry.combat.nature
+        projectile = null
+
+        if (hitFighter == null) {
+            val craterR = 34f
+            carveCrater(x, y, craterR)
+            spawnTerrainBurst(x, y, false, nature)
+            shake = max(shake, 0.14f)
+            for (f in fighters) {
+                if (f.hp <= 0f) continue
+                if (teamSize > 1 && f.team == att.team && f !== att) continue
+                val dist = hypot(x - f.x, y - (f.y - f.runtime.bodyHeight * 0.5f))
+                if (dist < craterR + 34f) {
+                    val splashDmg = (att.runtime.entry.combat.baseDmg * 0.38f).roundToInt()
+                    f.hp = max(0f, f.hp - splashDmg)
+                    f.hitFlash = 0.15f
+                    dmgNumbers.add(
+                        DamageNumber(f.x, f.y - f.runtime.bodyHeight - 8f, "$splashDmg", 1.2f, false, false, Color.parseColor("#FCA5A5"))
+                    )
+                    playFighterRole(f, AnimRoleKey.HURT, loop = false, lockSec = 0.45f, actionEventOverride = AnimRoleKey.HURT)
+                }
+            }
+            if (att.seal == 0) att.chakra = min(100f, att.chakra + 12f)
+            pushCallout("Errou...", x, y - 16f, Color.parseColor("#CBD5E1"))
+            phase = BattlePhase.AFTER
+            afterTimer = 1.2f
+            emitUi(true)
+            return
+        }
+
+        hitFighter.hitFlash = 0.16f
+        hitFighter.vx = 0f
+        spawnImpactSparks(x, y, false, nature)
+        shake = max(shake, 0.18f)
+        audioEngine.playSynth(SynthKind.HIT)
+        pushCallout(if (isUlt) "ÔGI ATIVADO!" else "ACERTOU!", x, y - 20f, Color.parseColor("#FDE047"))
+        phase = BattlePhase.AFTER
+        afterTimer = 1.3f
+
+        val effectiveChoice = when {
+            isUlt -> ActionChoice.ULTIMATE
+            isSkill -> ActionChoice.SKILL
+            else -> ActionChoice.ATTACK
+        }
+        focus[hitFighter.team] = hitFighter.index
+        val x1 = hitFighter.x + if (hitFighter.x > att.x) -62f else 62f
+        val dashSeq = DashSequence(
+            attackerIdx = att.index,
+            targetIdx = hitFighter.index,
+            homes = mutableMapOf(att.index to att.x),
+            returns = mutableListOf(),
+            actionChoice = effectiveChoice,
+            phase = DashPhase.APPROACH,
+            t = 0f,
+            x0 = att.x,
+            x1 = x1,
+            dashDur = min(0.55f, 0.18f + abs(hitFighter.x - att.x) / 3400f),
+            waitDur = 0f,
+            strikeElapsed = 0f,
+            strikeDur = 0.8f,
+            xChaseStart = att.x,
+            xChaseEnd = hitFighter.x,
+            lastCausedState = ChaseState.POPUP,
+        )
+        if (effectiveChoice == ActionChoice.ULTIMATE) {
+            triggerUltimateCutIn(att) { dash = dashSeq }
+        } else {
+            dash = dashSeq
+        }
+        emitUi(true)
+    }
+
+    private fun triggerUltimateCutIn(att: FighterEntity, onDone: () -> Unit) {
+        val combat = att.runtime.entry.combat
+        val ultAnim = getFighterAnim(
+            att,
+            CombatParser.resolveRoleAnimationSlug(att.runtime.roles, att.runtime.animations.keys, AnimRoleKey.ULTIMATE),
+        )
+        val vidKey = ultAnim?.eventsMs?.videos?.firstOrNull()?.key
+        var videoRef = if (!vidKey.isNullOrBlank()) {
+            att.runtime.videoRefs[vidKey]
+                ?: att.runtime.videoRefs[vidKey.lowercase()]
+                ?: att.runtime.videoRefs[CombatParser.toGameSlug(vidKey, "video")]
+        } else null
+        if (videoRef == null) {
+            videoRef = att.runtime.videoRefs["ultimate"] ?: att.runtime.videoRefs.values.firstOrNull()
+        }
+
+        val pending = CutInPending(
+            active = true,
+            showVideo = false,
+            videoRef = videoRef,
+            icoRef = att.runtime.entry.previewIcoRef ?: att.runtime.entry.previewFaceRef,
+            skillName = combat.ultimate.name,
+            ninjaName = att.runtime.entry.name,
+            onDone = onDone,
+        )
+        cutInPending = pending
+        emitUi(true)
+
+        val r1 = Runnable {
+            if (cutInPending !== pending || disposed) return@Runnable
+            if (videoRef != null) {
+                pending.showVideo = true
+                emitUi(true)
+                val rSafety = Runnable { finishCutInVideo() }
+                pending.safetyRunnable = rSafety
+                mainHandler.postDelayed(rSafety, 8000L)
+            } else {
+                val rSafety = Runnable { finishCutInVideo() }
+                pending.safetyRunnable = rSafety
+                mainHandler.postDelayed(rSafety, 480L)
+            }
+        }
+        pending.ribbonRunnable = r1
+        mainHandler.postDelayed(r1, 900L)
+    }
+
+    private fun beginMeleeStrike(d: DashSequence, isChase: Boolean) {
+        val att = fighters[d.attackerIdx]
+        val tg = fighters[d.targetIdx]
+        val combat = att.runtime.entry.combat
+        att.dir = if (att.x <= tg.x) 1 else -1
+
+        if (isChase && d.activeChaser != null) {
+            val ch = d.activeChaser!!
+            val isCrit = Random.nextFloat() < combat.critChance
+            val totalDamage = (combat.baseDmg * 0.55f * (if (isCrit) 1.3f else 1f)).roundToInt()
+            val anim = playFighterRole(
+                att,
+                AnimRoleKey.CHASE,
+                loop = false,
+                preferredSlug = ch.animSlug,
+                actionEventOverride = AnimRoleKey.CHASE,
+                strike = TimelineStrikeContext(
+                    attackerIdx = d.attackerIdx,
+                    targetIdx = d.targetIdx,
+                    actionKind = AnimRoleKey.CHASE,
+                    totalDamage = totalDamage,
+                    isBig = false,
+                    isCrit = isCrit,
+                    causesState = ch.causesState,
+                    statusEffects = ch.statusEffects,
+                    hitLabel = ch.name,
+                    hitTimestampsMs = emptyList(),
+                    comboCount = d.comboCount,
+                ),
+            )
+            d.lastCausedState = ch.causesState
+            d.strikeElapsed = 0f
+            d.strikeDur = computeStrikeDurationSec(att, anim)
+            att.lockSec = d.strikeDur
+            return
+        }
+
+        val spec = when (d.actionChoice) {
+            ActionChoice.ULTIMATE -> combat.ultimate
+            ActionChoice.SKILL -> combat.skill
+            ActionChoice.ATTACK -> combat.attack
+        }
+        val role = when (d.actionChoice) {
+            ActionChoice.ULTIMATE -> AnimRoleKey.ULTIMATE
+            ActionChoice.SKILL -> AnimRoleKey.SKILL
+            ActionChoice.ATTACK -> AnimRoleKey.ATTACK
+        }
+        when (d.actionChoice) {
+            ActionChoice.ULTIMATE -> {
+                att.chakra = 0f
+                att.armedAction = ActionChoice.ATTACK
+            }
+            ActionChoice.SKILL -> {
+                att.chakra = max(0f, att.chakra - spec.chakraCost)
+                att.armedAction = ActionChoice.ATTACK
+            }
+            ActionChoice.ATTACK -> if (att.seal == 0) att.chakra = min(100f, att.chakra + 35f)
+        }
+
+        val isCrit = Random.nextFloat() < combat.critChance
+        val totalDamage = (combat.baseDmg * spec.damageMultiplier * (if (isCrit) 1.3f else 1f)).roundToInt()
+        val anim = playFighterRole(
+            att,
+            role,
+            loop = false,
+            preferredSlug = spec.animSlug,
+            actionEventOverride = role,
+            strike = TimelineStrikeContext(
+                attackerIdx = d.attackerIdx,
+                targetIdx = d.targetIdx,
+                actionKind = role,
+                totalDamage = totalDamage,
+                isBig = d.actionChoice == ActionChoice.ULTIMATE,
+                isCrit = isCrit,
+                causesState = spec.causesState,
+                statusEffects = spec.statusEffects,
+                hitLabel = spec.name,
+                hitTimestampsMs = emptyList(),
+                comboCount = 1,
+            ),
+        )
+        d.lastCausedState = spec.causesState
+        d.strikeElapsed = 0f
+        d.strikeDur = computeStrikeDurationSec(att, anim)
+        att.lockSec = d.strikeDur
+        emitUi(true)
+    }
+
+    private data class ChaserCandidate(val fighter: FighterEntity, val chaser: ChaseSkillSpec, val key: String)
+
+    private fun availableChasers(d: DashSequence): List<ChaserCandidate> {
+        val tg = fighters[d.targetIdx]
+        val limit = if (teamSize > 1) MAX_TEAM_CHAIN else 3
+        if (tg.hp <= 0f || d.usedChaserSlots.size >= limit) return emptyList()
+        val turnOwner = fighters[turnIndex]
+        val out = mutableListOf<ChaserCandidate>()
+        for (fighter in teamMembers(turnOwner.team)) {
+            if (fighter.hp <= 0f) continue
+            if (fighter !== turnOwner && fighter.paralysis > 0) continue
+            if (fighter !== turnOwner && fighter.air && !d.homes.containsKey(fighter.index)) continue
+            for (chaser in fighter.runtime.entry.combat.chasers) {
+                val key = "${fighter.index}:${chaser.slot}:${chaser.name}"
+                if (!d.usedChaserSlots.contains(key)) out.add(ChaserCandidate(fighter, chaser, key))
+            }
+        }
+        return out
+    }
+
+    private fun findMatchingChaser(d: DashSequence): ChaserCandidate? {
+        val tg = fighters[d.targetIdx]
+        return availableChasers(d).firstOrNull { (_, chaser, _) ->
+            (tg.chaseState != null && chaser.requiresStates.contains(tg.chaseState)) ||
+                (d.lastCausedState != ChaseState.FALL && chaser.requiresStates.contains(d.lastCausedState))
+        }
+    }
+
+    private fun ensureMoveAnim(f: FighterEntity) {
+        val moveSlug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, f.runtime.animations.keys, AnimRoleKey.MOVE)
+        if (f.animSlug != moveSlug) playFighterRole(f, AnimRoleKey.MOVE, loop = true, lockSec = 0f)
+    }
+
+    private fun computeChaseStopDistance(ally: FighterEntity, chaser: ChaseSkillSpec): Float {
+        val animSlug = CombatParser.resolveRoleAnimationSlug(
+            ally.runtime.roles,
+            ally.runtime.animations.keys,
+            AnimRoleKey.CHASE,
+            chaser.animSlug,
+        )
+        val anim = getFighterAnim(ally, animSlug)
+        val events = anim?.eventsMs?.particles?.takeIf { it.isNotEmpty() }
+            ?: ally.runtime.actionEvents[AnimRoleKey.CHASE]?.particles
+            ?: emptyList()
+        for (pEv in events) {
+            if (pEv.anchorMode != "attacker") continue
+            val sp = ally.runtime.legacySpineEffects[pEv.spineId]
+                ?: ally.runtime.legacySpineEffects[pEv.spineId.lowercase()]
+                ?: ally.runtime.legacySpineEffects[CombatParser.toGameSlug(pEv.spineId, "effect")]
+                ?: continue
+            if (sp.skeletonX > 20f && sp.skeletonWidth > 40f) {
+                val reachWorld = (sp.skeletonX + sp.skeletonWidth * 0.35f) * ally.runtime.charWorldScale
+                return reachWorld.coerceIn(60f, 122f)
+            }
+        }
+        return 60f
+    }
+
+    private fun queueReturn(d: DashSequence, f: FighterEntity) {
+        val home = d.homes[f.index] ?: f.x
+        f.silhouette = false
+        f.lockSec = 0f
+        d.returns.add(
+            ReturnTrip(
+                idx = f.index,
+                fromX = f.x,
+                fromY = f.y,
+                toX = home,
+                t = 0f,
+                dur = min(0.55f, 0.18f + abs(f.x - home) / 3400f),
+            )
+        )
+    }
+
+    private fun updateReturns(d: DashSequence, dt: Float) {
+        val tg = fighters[d.targetIdx]
+        val iter = d.returns.iterator()
+        while (iter.hasNext()) {
+            val trip = iter.next()
+            val f = fighters[trip.idx]
+            trip.t += dt
+            val k = min(1f, trip.t / max(0.05f, trip.dur))
+            f.x = trip.fromX + (trip.toX - trip.fromX) * k
+            val groundY = findGroundY(f.x)
+            f.y = trip.fromY + (groundY - trip.fromY) * k
+            f.dir = if (trip.toX >= trip.fromX) 1 else -1
+            if (f.hp > 0f) ensureMoveAnim(f)
+            if (k >= 1f) {
+                f.y = groundY
+                f.air = false
+                f.vy = 0f
+                f.lockSec = 0f
+                f.dir = if (tg.x >= f.x) 1 else -1
+                if (f.hp > 0f) playFighterRole(f, AnimRoleKey.IDLE, loop = true, lockSec = 0f)
+                iter.remove()
+            }
+        }
+    }
+
+    private fun updateDash(dt: Float) {
+        val d = dash ?: return
+        updateReturns(d, dt)
+        val att = fighters[d.attackerIdx]
+        val tg = fighters[d.targetIdx]
+        fun lerp(a: Float, b: Float, k: Float) = a + (b - a) * k.coerceIn(0f, 1f)
+
+        d.t += dt
+        att.silhouette = d.phase == DashPhase.CHASE_DASH || (d.phase == DashPhase.CHASE_STRIKE && d.strikeElapsed < 0.35f)
+
+        when (d.phase) {
+            DashPhase.APPROACH -> {
+                att.x = lerp(d.x0, d.x1, d.t / max(0.05f, d.dashDur))
+                att.y = findGroundY(att.x)
+                att.dir = if (d.x1 >= d.x0) 1 else -1
+                ensureMoveAnim(att)
+                if (d.t >= d.dashDur) {
+                    att.x = d.x1
+                    att.y = findGroundY(att.x)
+                    att.air = false
+                    att.vy = 0f
+                    d.phase = DashPhase.STRIKE
+                    d.t = 0f
+                    beginMeleeStrike(d, false)
+                }
+            }
+            DashPhase.STRIKE, DashPhase.CHASE_STRIKE -> {
+                d.strikeElapsed += dt
+                if (d.phase == DashPhase.CHASE_STRIKE) {
+                    att.dir = if (att.x <= tg.x) 1 else -1
+                }
+                if (d.strikeElapsed >= d.strikeDur) {
+                    val st = att.timeline?.strike
+                    if (st != null && !st.finalImpactApplied) {
+                        deliverSynchronizedHitBeat(att, tg, st, 1, true)
+                    }
+                    d.phase = DashPhase.CHASE_WAIT
+                    d.t = 0f
+                    d.waitDur = 0f
+                }
+            }
+            DashPhase.CHASE_WAIT -> {
+                d.waitDur += dt
+                val next = findMatchingChaser(d)
+                val waitingForFall = next == null && tg.hp > 0f && tg.air &&
+                    availableChasers(d).any { it.chaser.requiresStates.contains(ChaseState.FALL) }
+                if (next != null) {
+                    val ally = next.fighter
+                    if (ally.index != att.index) {
+                        queueReturn(d, att)
+                        d.returns.removeAll { it.idx == ally.index }
+                        if (!d.homes.containsKey(ally.index)) d.homes[ally.index] = ally.x
+                        d.attackerIdx = ally.index
+                        focus[ally.team] = ally.index
+                    }
+                    d.usedChaserSlots.add(next.key)
+                    d.activeChaser = next.chaser
+                    d.comboCount++
+                    d.phase = DashPhase.CHASE_DASH
+                    d.t = 0f
+                    d.chaseDist = computeChaseStopDistance(ally, next.chaser)
+                    d.xChaseStart = ally.x
+                    d.yChaseStart = ally.y
+                    val side = if (tg.x >= ally.x) -d.chaseDist else d.chaseDist
+                    d.xChaseEnd = (tg.x + side).coerceIn(30f, WORLD_W - 30f)
+                    d.yChaseEnd = min(findGroundY(d.xChaseEnd), tg.y)
+                    audioEngine.playSynth(SynthKind.CHASE)
+                    pushCallout("PERSEGUIÇÃO!", tg.x, tg.y - tg.runtime.bodyHeight - 24f, Color.parseColor("#7DD3FC"))
+                } else if (waitingForFall && d.waitDur < 2.6f) {
+                    // Wait for airborne target to touch down
+                } else {
+                    d.phase = DashPhase.RETURN
+                    d.t = 0f
+                    queueReturn(d, att)
+                }
+            }
+            DashPhase.CHASE_DASH -> {
+                val side = if (tg.x >= d.xChaseStart) -d.chaseDist else d.chaseDist
+                d.xChaseEnd = (tg.x + side).coerceIn(30f, WORLD_W - 30f)
+                d.yChaseEnd = min(findGroundY(d.xChaseEnd), tg.y)
+                val k = d.t / 0.16f
+                att.x = lerp(d.xChaseStart, d.xChaseEnd, k)
+                att.y = min(findGroundY(att.x), lerp(d.yChaseStart, d.yChaseEnd, k))
+                att.dir = if (tg.x >= att.x) 1 else -1
+                att.vy = 0f
+                att.vx = 0f
+                ensureMoveAnim(att)
+                if (d.t >= 0.16f) {
+                    att.x = d.xChaseEnd
+                    att.y = d.yChaseEnd
+                    att.air = att.y < findGroundY(att.x) - 2f
+                    att.vy = 0f
+                    att.vx = 0f
+                    d.phase = DashPhase.CHASE_STRIKE
+                    d.t = 0f
+                    beginMeleeStrike(d, true)
+                }
+            }
+            DashPhase.RETURN -> {
+                if (d.returns.isEmpty()) dash = null
+            }
+        }
+    }
+
+    private fun endMatch() {
+        phase = BattlePhase.OVER
+        val alive0 = isTeamAlive(0)
+        val alive1 = isTeamAlive(1)
+        winnerTeam = when {
+            alive0 && !alive1 -> 0
+            alive1 && !alive0 -> 1
+            else -> -1
+        }
+        if (winnerTeam == 0 || winnerTeam == 1) {
+            val winners = teamMembers(winnerTeam!!).filter { it.hp > 0f }
+            winners.forEach { playFighterRole(it, AnimRoleKey.WIN, loop = true, lockSec = 0f) }
+            if (winners.isNotEmpty()) focus[winnerTeam!!] = winners[0].index
+            audioEngine.playSynth(SynthKind.WIN)
+        }
+        emitUi(true)
+    }
+
+    /* ---------- Frame Step & Render ---------- */
+
+    fun stepAndRender(canvas: Canvas, widthPx: Int, heightPx: Int, densityVal: Float) {
+        if (disposed) return
+        updateViewportSize(widthPx, heightPx, densityVal)
+        val now = System.nanoTime() / 1_000_000L
+        val dt = ((now - lastNowMs) / 1000f).coerceIn(0.001f, 0.05f)
+        lastNowMs = now
+        nowMs = now
+
+        update(dt)
+        render(canvas, widthPx, heightPx)
+        if (now - lastUiEmitMs > 90L) {
+            emitUi(false)
+        }
+    }
+
+    private fun update(dt: Float) {
+        if (cutInPending != null) return
+        val active = fighters[turnIndex]
+
+        val curDashGlobal = dash
+        for (f in fighters) {
+            if (f.hitFlash > 0f) f.hitFlash = max(0f, f.hitFlash - dt)
+            tickFighterTimeline(f)
+            if (f.hp <= 0f && isOffMap(f)) continue
+
+            val holdAttackerInChase = curDashGlobal != null &&
+                curDashGlobal.attackerIdx == f.index &&
+                (curDashGlobal.phase == DashPhase.CHASE_DASH || curDashGlobal.phase == DashPhase.CHASE_STRIKE)
+            val holdTargetInChaseStrike = curDashGlobal != null &&
+                curDashGlobal.targetIdx == f.index &&
+                curDashGlobal.phase == DashPhase.CHASE_STRIKE &&
+                fighters[curDashGlobal.attackerIdx].timeline?.strike?.finalImpactApplied != true
+            val holdInAir = holdAttackerInChase || holdTargetInChaseStrike
+
+            if (holdInAir) {
+                f.vx = 0f
+                f.vy = 0f
+            } else {
+                if (isSolid(f.x, f.y) && f.vy >= 0f) {
+                    var steps = 0
+                    while (isSolid(f.x, f.y) && steps++ < 16) f.y -= 1f
+                }
+                if (f.vy < 0f || !isSolid(f.x, f.y + 1f)) {
+                    f.vy += FIGHTER_GRAVITY * dt
+                    f.y += f.vy * dt
+                    f.air = true
+                    if (isOffMap(f)) f.hp = 0f
+                } else {
+                    if (f.air) {
+                        f.air = false
+                        f.vx = 0f
+                        spawnDust(f.x, f.y, 10)
+                        if (f.chaseState == ChaseState.POPUP || f.chaseState == ChaseState.LAUNCHER) {
+                            f.chaseState = ChaseState.FALL
+                            playFighterRole(f, AnimRoleKey.FALL, loop = false, lockSec = 0.85f)
+                        }
+                    }
+                    f.vy = 0f
+                }
+
+                if (abs(f.vx) > 0.5f) {
+                    val nx = f.x + f.vx * dt
+                    if (nx > 28f && nx < WORLD_W - 28f && !isSolid(nx, f.y - 12f)) {
+                        f.x = nx
+                    } else {
+                        f.vx = 0f
+                    }
+                    f.vx *= (0.05).pow(dt.toDouble()).toFloat()
+                } else {
+                    f.vx = 0f
+                }
+            }
+
+            if (f.hp > 0f && f.lockSec > 0f) f.lockSec = max(0f, f.lockSec - dt)
+
+            val curDash = dash
+            val isBusyInDash = curDash != null && (
+                (curDash.attackerIdx == f.index && curDash.phase != DashPhase.RETURN) ||
+                    curDash.returns.any { it.idx == f.index } ||
+                    (curDash.targetIdx == f.index && curDash.phase != DashPhase.RETURN)
+                )
+            if (f.hp > 0f && !f.air && f.lockSec <= 0f && !isBusyInDash && phase != BattlePhase.OVER) {
+                val avail = f.runtime.animations.keys
+                val idleSlug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, avail, AnimRoleKey.IDLE) ?: "idle"
+                val moveSlug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, avail, AnimRoleKey.MOVE)
+                if (f.animSlug != idleSlug && f.animSlug != moveSlug) {
+                    playFighterRole(f, AnimRoleKey.IDLE, loop = true, lockSec = 0f)
+                    f.chaseState = null
+                }
+            }
+
+            val dieSlug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, f.runtime.animations.keys, AnimRoleKey.DIE)
+            if (f.hp <= 0f && !f.air && f.animSlug != dieSlug) {
+                playFighterRole(f, AnimRoleKey.DIE, loop = false, lockSec = 0f)
+            }
+
+            if (f.burn > 0 && f.hp > 0f && Random.nextFloat() < 0.45f) {
+                val r = Random.nextFloat()
+                particles.add(
+                    SimpleParticle(
+                        kind = "circle",
+                        x = f.x + (r - 0.5f) * 28f,
+                        y = f.y - r * f.runtime.bodyHeight * 0.85f,
+                        vx = (r - 0.5f) * 20f,
+                        vy = -55f,
+                        g = -80f,
+                        life = 0.45f,
+                        maxLife = 0.45f,
+                        r = 2f + r * 3f,
+                        color = Color.parseColor(if (r < 0.5f) "#FB923C" else "#FDE047"),
+                    )
+                )
+            }
+        }
+
+        // Active fighter walking
+        val moveCap = if (active.slow > 0) MOVE_BUDGET * 0.5f else MOVE_BUDGET
+        val canMove = phase == BattlePhase.AIM && moveDir != 0 && !isAiTurn() &&
+            active.moveUsed < moveCap && active.lockSec <= 0f && dash == null
+        val activeMoveSlug = CombatParser.resolveRoleAnimationSlug(active.runtime.roles, active.runtime.animations.keys, AnimRoleKey.MOVE)
+        if (canMove) {
+            val speed = if (active.slow > 0) 52f else 84f
+            val nx = active.x + moveDir * speed * dt
+            var ny: Float? = null
+            for (climb in 0..14) {
+                if (!isSolid(nx, active.y - climb)) {
+                    ny = active.y - climb
+                    break
+                }
+            }
+            if (ny != null && nx > 28f && nx < WORLD_W - 28f) {
+                active.x = nx
+                active.y = ny
+                active.moveUsed += speed * dt
+            }
+            active.dir = moveDir
+            if (active.animSlug != activeMoveSlug && !active.air) {
+                playFighterRole(active, AnimRoleKey.MOVE, loop = true, lockSec = 0f)
+            }
+        } else if (active.animSlug == activeMoveSlug && dash == null && phase != BattlePhase.OVER) {
+            playFighterRole(active, AnimRoleKey.IDLE, loop = true, lockSec = 0f)
+        }
+
+        // Turn timer & AI firing
+        if (phase == BattlePhase.AIM) {
+            timerSec -= dt
+            if (timerSec <= 0f) startTurn(false)
+        } else if (phase == BattlePhase.AI && aiPlan != null) {
+            val plan = aiPlan!!
+            aim = AimState(plan.angle, plan.power)
+            plan.delay -= dt
+            if (plan.delay <= 0f) fireShot()
+        }
+
+        // Projectile sub-stepped physics
+        if (phase == BattlePhase.FLY && projectile != null) {
+            val pr = projectile!!
+            val subSteps = 4
+            for (s in 0 until subSteps) {
+                if (phase != BattlePhase.FLY || projectile == null) break
+                val sdt = dt / subSteps
+                pr.vx += wind * 14f * sdt
+                pr.vy += GRAVITY * sdt
+                pr.x += pr.vx * sdt
+                pr.y += pr.vy * sdt
+                pr.trail.add(pr.x to pr.y)
+                if (pr.trail.size > 30) pr.trail.removeAt(0)
+
+                val struck = livingEnemies(active).firstOrNull { o ->
+                    abs(pr.x - o.x) < max(22f, o.runtime.bodyWidth * 0.45f) &&
+                        pr.y > o.y - o.runtime.bodyHeight &&
+                        pr.y < o.y + 4f
+                }
+                when {
+                    struck != null -> onProjectileImpact(pr.x, pr.y, struck)
+                    isSolid(pr.x, pr.y) -> onProjectileImpact(pr.x, pr.y, null)
+                    pr.x < -160f || pr.x > WORLD_W + 160f || pr.y > WORLD_H + 200f -> {
+                        projectile = null
+                        phase = BattlePhase.AFTER
+                        afterTimer = 0.9f
+                    }
+                }
+            }
+            projectile?.let { spawnProjectileTrail(it, active.runtime.entry.combat.nature) }
+        }
+
+        if (dash != null) updateDash(dt)
+
+        if ((phase == BattlePhase.AIM || phase == BattlePhase.AI) && active.hp <= 0f) {
+            aim = null
+            aiPlan = null
+            phase = BattlePhase.AFTER
+            afterTimer = 0.9f
+        }
+
+        if (phase == BattlePhase.AFTER) {
+            afterTimer -= dt
+            val settled = afterTimer <= 0f && dash == null && cutInPending == null &&
+                fighters.all { f -> (f.hp <= 0f && isOffMap(f)) || (!f.air && (f.hp <= 0f || f.lockSec <= 0f)) }
+            if (settled) {
+                if (!isTeamAlive(0) || !isTeamAlive(1)) endMatch() else startTurn(false)
+            }
+        }
+
+        // Visual FX updates
+        val pIter = particles.iterator()
+        while (pIter.hasNext()) {
+            val p = pIter.next()
+            p.curVy += p.g * dt
+            p.x += p.vx * dt
+            p.y += p.curVy * dt
+            p.life -= dt
+            if (p.kind == "ring" && p.growR > 0f) p.r += p.growR * dt
+            if (p.life <= 0f) pIter.remove()
+        }
+        beams.removeAll { it.life -= dt; it.life <= 0f }
+        dmgNumbers.removeAll { it.life -= dt; it.y -= 36f * dt; it.life <= 0f }
+        callouts.removeAll { it.life -= dt; it.life <= 0f }
+        effects.removeAll { nowMs - it.startMs >= it.durationMs + 40L }
+        shake = max(0f, shake - dt * 1.3f)
+
+        if (hitsTimer > 0f) {
+            hitsTimer -= dt
+            if (hitsTimer <= 0f) {
+                hits = 0
+                emitUi(true)
+            }
+        }
+        if (comboBannerTimer > 0f) {
+            comboBannerTimer -= dt
+            if (comboBannerTimer <= 0f) {
+                comboBanner = null
+                emitUi(true)
+            }
+        }
+
+        // Camera follow & clamp
+        val minZ = max(viewWidthDp / WORLD_W, viewHeightDp / WORLD_H)
+        var targetCamX = active.x
+        var targetCamY = active.y - 95f
+        val curProj = projectile
+        val curDash = dash
+        when {
+            phase == BattlePhase.FLY && curProj != null -> {
+                targetCamX = curProj.x
+                targetCamY = curProj.y
+            }
+            curDash != null -> {
+                val striker = fighters[curDash.attackerIdx]
+                val tg = fighters[curDash.targetIdx]
+                val from = if (abs(striker.x - tg.x) > 420f) tg else striker
+                targetCamX = (from.x + tg.x) / 2f
+                targetCamY = min(from.y, tg.y) - 85f
+            }
+            phase == BattlePhase.OVER && (winnerTeam == 0 || winnerTeam == 1) -> {
+                val w = fighters[focus[winnerTeam!!]]
+                targetCamX = w.x
+                targetCamY = w.y - 85f
+            }
+        }
+
+        // Animations with high jumps zoom out so the ninja never leaves the screen
+        val jumper = fighters.firstOrNull { f ->
+            f.hp > 0 && (getFighterAnim(f)?.anchor?.cameraHeadroomPx ?: 0f) > 0f
+        }
+        var skyTarget = 0f
+        if (jumper != null) {
+            val anchor = getFighterAnim(jumper)!!.anchor
+            val headroom = (anchor.cameraHeadroomPx!! * jumper.runtime.charWorldScale) /
+                max(0.05f, anchor.worldToPixelScale)
+            val viewTop = jumper.y - headroom
+            val viewBottom = jumper.y + 75f
+            if (camZoomBeforeJump == null) camZoomBeforeJump = camZ
+            val zoomBase = camZoomBeforeJump!!
+            val fitZ = max(minZ, min(zoomBase, viewHeightDp / max(1f, viewBottom - viewTop)))
+            camZ += (fitZ - camZ) * min(1f, dt * 7f)
+            targetCamX = jumper.x
+            targetCamY = viewBottom - viewHeightDp / 2f / fitZ
+            skyTarget = max(0f, -(viewBottom - viewHeightDp / fitZ))
+        } else if (camZoomBeforeJump != null) {
+            val targetZ = camZoomBeforeJump!!
+            camZ += (targetZ - camZ) * min(1f, dt * 4.5f)
+            if (abs(targetZ - camZ) < 0.01f) {
+                camZ = targetZ
+                camZoomBeforeJump = null
+            }
+        }
+        camSkyPx += (skyTarget - camSkyPx) * min(1f, dt * if (jumper != null) 9f else 4.5f)
+
+        if (!camFree || phase == BattlePhase.FLY || curDash != null || jumper != null) {
+            val lerpRate = min(1f, dt * if (phase == BattlePhase.FLY) 9f else 4.5f)
+            camX += (targetCamX - camX) * lerpRate
+            camY += (targetCamY - camY) * lerpRate
+        }
+        camZ = camZ.coerceIn(minZ, 2.6f)
+        val halfW = viewWidthDp / 2f / camZ
+        val halfH = viewHeightDp / 2f / camZ
+        camX = camX.coerceIn(halfW, max(halfW, WORLD_W - halfW))
+        camY = camY.coerceIn(halfH - camSkyPx, max(halfH - camSkyPx, WORLD_H - halfH))
+    }
+
+    private fun render(canvas: Canvas, cw: Int, ch: Int) {
+        val cwF = cw.toFloat()
+        val chF = ch.toFloat()
+
+        // 1. Sky gradient
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, chF,
+            intArrayOf(Color.parseColor("#0B132B"), Color.parseColor("#1C2B54"), Color.parseColor("#314473")),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        paint.style = Paint.Style.FILL
+        canvas.drawRect(0f, 0f, cwF, chF, paint)
+        paint.shader = null
+
+        // Stars
+        for (s in stars) {
+            paint.color = Color.argb((s.a * 255).roundToInt(), 226, 238, 255)
+            canvas.drawCircle(s.x * cwF, s.y * chF, s.r * density, paint)
+        }
+
+        // Moon
+        val moonX = cwF * 0.78f
+        val moonY = chF * 0.19f
+        paint.shader = RadialGradient(
+            moonX, moonY, 130f * density,
+            intArrayOf(Color.argb(71, 255, 248, 220), Color.argb(20, 180, 205, 255), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.4f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(moonX - 140f * density, moonY - 140f * density, moonX + 140f * density, moonY + 140f * density, paint)
+        paint.shader = null
+        paint.color = Color.parseColor("#FFF9E6")
+        canvas.drawCircle(moonX, moonY, 22f * density, paint)
+
+        // Distant mountains
+        val paraX = (camX / WORLD_W - 0.5f) * 90f * density
+        paint.color = Color.argb(140, 14, 22, 46)
+        val mtnPath = Path().apply {
+            moveTo(0f, chF)
+            for (i in 0..10) {
+                val mx = (i / 10f) * cwF
+                val my = chF * 0.62f - sin(i * 1.15f + 0.6f) * 54f * density - cos(i * 2.1f) * 24f * density
+                lineTo(mx - paraX * 0.4f, my)
+            }
+            lineTo(cwF, chF)
+            close()
+        }
+        canvas.drawPath(mtnPath, paint)
+
+        // 2. World transform
+        val shk = shake * 28f * density
+        val z = camZ * density
+        canvas.save()
+        canvas.translate(
+            cwF / 2f - camX * z + (Random.nextFloat() - 0.5f) * shk,
+            chF / 2f - camY * z + (Random.nextFloat() - 0.5f) * shk,
+        )
+        canvas.scale(z, z)
+
+        // 3. Destructible terrain
+        canvas.drawBitmap(terrainBitmap, 0f, 0f, null)
+
+        val getFighterPos: (Int) -> Triple<Float, Float, Int>? = { idx ->
+            fighters.getOrNull(idx)?.let { Triple(it.x, it.y, it.dir) }
+        }
+
+        // 4. Behind effects
+        EffectRenderer.drawActiveEffectsLayer(canvas, effects, "behind", nowMs, getFighterPos)
+
+        // 5. Fighters
+        for (f in fighters) {
+            if (f.hp <= 0f && isOffMap(f)) continue
+            if (teamSize > 1 && f.hp > 0f) {
+                paint.color = if (f.team == 0) Color.argb(87, 56, 189, 248) else Color.argb(87, 244, 63, 94)
+                canvas.drawOval(f.x - 36f, f.y - 9f, f.x + 36f, f.y + 11f, paint)
+            }
+            paint.color = Color.argb(87, 0, 0, 0)
+            canvas.drawOval(f.x - 28f, f.y - 6f, f.x + 28f, f.y + 8f, paint)
+
+            if (f.team != activeTeam && f.hp > 0f && (phase == BattlePhase.AIM || phase == BattlePhase.AI)) {
+                strokePaint.color = Color.argb(209, 255, 255, 255)
+                strokePaint.strokeWidth = 2f
+                canvas.drawOval(f.x - 34f, f.y - 8f, f.x + 34f, f.y + 10f, strokePaint)
+            }
+
+            val anim = getFighterAnim(f)
+            if (anim != null) {
+                val silColor = when {
+                    f.silhouette -> Color.WHITE
+                    f.hitFlash > 0f -> Color.argb(217, 255, 255, 255)
+                    else -> null
+                }
+                SpriteAnimator.drawCompiledAnimationFrame(
+                    canvas = canvas,
+                    anim = anim,
+                    elapsedMs = nowMs - f.animStartMs,
+                    loop = f.animLoop,
+                    worldX = f.x,
+                    worldY = f.y + 1f,
+                    dir = f.dir,
+                    nativeFacing = f.runtime.facing,
+                    charWorldScale = f.runtime.charWorldScale,
+                    silhouetteColor = silColor,
+                )
+            }
+
+            if (f.shield > 0 && f.hp > 0f) {
+                strokePaint.color = Color.argb(184, 56, 189, 248)
+                strokePaint.strokeWidth = 2.5f
+                canvas.drawCircle(f.x, f.y - f.runtime.bodyHeight * 0.5f, 42f, strokePaint)
+            }
+
+            if (teamSize > 1 && f.hp <= 0f) continue
+            val barY = f.y - f.runtime.bodyHeight - 16f
+            paint.color = Color.argb(199, 6, 10, 24)
+            canvas.drawRect(f.x - 28f, barY, f.x + 28f, barY + 7f, paint)
+
+            val hpRatio = (f.hp / max(1, f.maxHp)).coerceIn(0f, 1f)
+            val teamCol = if (teamSize > 1 && f.team == 1) Color.parseColor("#FB7185") else Color.parseColor("#22C55E")
+            paint.color = if (hpRatio > 0.35f) teamCol else Color.parseColor("#EF4444")
+            canvas.drawRect(f.x - 26f, barY + 1.5f, f.x - 26f + 52f * hpRatio, barY + 5.5f, paint)
+
+            if (f.index == turnIndex && phase != BattlePhase.OVER) {
+                paint.color = Color.parseColor("#F59E0B")
+                val tri = Path().apply {
+                    moveTo(f.x - 6f, barY - 12f)
+                    lineTo(f.x + 6f, barY - 12f)
+                    lineTo(f.x, barY - 4f)
+                    close()
+                }
+                canvas.drawPath(tri, paint)
+            }
+
+            if (teamSize > 1) {
+                textPaint.typeface = sansTypeface
+                textPaint.textSize = 11f
+                textPaint.color = Color.parseColor(if (f.team == 0) "#BAE6FD" else "#FECDD3")
+                canvas.drawText(f.runtime.entry.name.split(" ")[0], f.x, f.y + 20f, textPaint)
+            }
+
+            val activeSt = buildList {
+                if (f.burn > 0) add("CHA ${f.burn}")
+                if (f.poison > 0) add("VEN ${f.poison}")
+                if (f.paralysis > 0) add("PAR")
+                if (f.seal > 0) add("SEL")
+            }
+            if (activeSt.isNotEmpty()) {
+                textPaint.typeface = sansTypeface
+                textPaint.textSize = 10f
+                textPaint.color = Color.parseColor("#FDE047")
+                canvas.drawText(activeSt.joinToString(" · "), f.x, barY - 16f, textPaint)
+            }
+        }
+
+        // 6. Front effects
+        EffectRenderer.drawActiveEffectsLayer(canvas, effects, "front", nowMs, getFighterPos)
+
+        // 7. Aiming trajectory preview
+        val curAim = aim
+        if (curAim != null && phase != BattlePhase.FLY) {
+            val active = fighters[turnIndex]
+            val origin = getLaunchOrigin(active)
+            val speed = 260f + 760f * curAim.power
+            var px = origin.first
+            var py = origin.second
+            var vx = cos(curAim.angle) * speed
+            var vy = sin(curAim.angle) * speed
+            val natCol = CombatParser.NATURE_COLORS_INT[active.runtime.entry.combat.nature] ?: Color.parseColor("#F59E0B")
+
+            strokePaint.color = natCol
+            strokePaint.strokeWidth = 2f
+            canvas.drawCircle(origin.first, origin.second, 7f, strokePaint)
+
+            for (i in 0 until 34) {
+                for (k in 0 until 3) {
+                    vx += (wind * 14f) / 60f
+                    vy += GRAVITY / 60f
+                    px += vx / 60f
+                    py += vy / 60f
+                }
+                val alpha = max(0.08f, 1f - i / 36f)
+                paint.color = if (i % 3 == 0) natCol else Color.WHITE
+                paint.alpha = (alpha * 255).roundToInt()
+                canvas.drawCircle(px, py, max(1.8f, 4.2f - i * 0.08f), paint)
+            }
+            paint.alpha = 255
+        }
+
+        // 8. Projectile
+        projectile?.let { pr ->
+            val col = CombatParser.NATURE_COLORS_INT[fighters[turnIndex].runtime.entry.combat.nature] ?: Color.parseColor("#F59E0B")
+            pr.trail.forEachIndexed { idx, pt ->
+                paint.color = col
+                paint.alpha = ((idx.toFloat() / pr.trail.size) * 0.65f * 255).roundToInt()
+                canvas.drawCircle(pt.first, pt.second, 2.2f + idx * 0.14f, paint)
+            }
+            paint.alpha = 255
+            paint.color = col
+            canvas.drawCircle(pr.x, pr.y, 9f, paint)
+            paint.color = Color.WHITE
+            canvas.drawCircle(pr.x, pr.y, 4.5f, paint)
+        }
+
+        // 9. Procedural particles & beams
+        for (q in particles) {
+            val a = min(1f, q.life * 2.4f)
+            val alphaInt = (a * 255).roundToInt().coerceIn(0, 255)
+            when (q.kind) {
+                "ring" -> {
+                    strokePaint.color = q.color
+                    strokePaint.alpha = alphaInt
+                    strokePaint.strokeWidth = q.lineW
+                    canvas.drawCircle(q.x, q.y, q.r, strokePaint)
+                }
+                "spark" -> {
+                    strokePaint.color = q.color
+                    strokePaint.alpha = alphaInt
+                    strokePaint.strokeWidth = q.r
+                    strokePaint.strokeCap = Paint.Cap.ROUND
+                    canvas.drawLine(q.x, q.y, q.x - q.vx * 0.035f, q.y - q.curVy * 0.035f, strokePaint)
+                }
+                else -> {
+                    paint.color = q.color
+                    paint.alpha = alphaInt
+                    canvas.drawCircle(q.x, q.y, q.r, paint)
+                }
+            }
+        }
+        paint.alpha = 255
+        strokePaint.alpha = 255
+
+        for (b in beams) {
+            canvas.save()
+            canvas.translate(b.x, b.y)
+            canvas.rotate((b.angle * 180.0 / PI).toFloat())
+            paint.shader = LinearGradient(-160f, 0f, 160f, 0f, intArrayOf(Color.TRANSPARENT, b.color, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            paint.alpha = ((b.life / b.maxLife).coerceIn(0f, 1f) * 255).roundToInt()
+            canvas.drawRect(-160f, -4f, 160f, 4f, paint)
+            paint.shader = null
+            paint.alpha = 255
+            canvas.restore()
+        }
+
+        // 10. Damage numbers & callouts
+        for (d in dmgNumbers) {
+            val alphaInt = (min(1f, d.life * 2f) * 255).roundToInt().coerceIn(0, 255)
+            val tf = Typeface.create(displayTypeface, Typeface.BOLD_ITALIC)
+            val sz = if (d.big) 44f else 28f
+            textStrokePaint.typeface = tf
+            textStrokePaint.textSize = sz
+            textStrokePaint.strokeWidth = 5f
+            textStrokePaint.color = Color.parseColor("#3B1105")
+            textStrokePaint.alpha = alphaInt
+            canvas.drawText(d.value, d.x, d.y, textStrokePaint)
+
+            textPaint.typeface = tf
+            textPaint.textSize = sz
+            textPaint.color = d.color
+            textPaint.alpha = alphaInt
+            canvas.drawText(d.value, d.x, d.y, textPaint)
+        }
+
+        for (c in callouts) {
+            val alphaInt = (min(1f, c.life * 2f) * 255).roundToInt().coerceIn(0, 255)
+            val tf = Typeface.create(displayTypeface, Typeface.BOLD)
+            val floatY = c.y - (c.maxLife - c.life) * 24f
+            textStrokePaint.typeface = tf
+            textStrokePaint.textSize = 20f
+            textStrokePaint.strokeWidth = 4f
+            textStrokePaint.color = Color.argb(217, 10, 14, 30)
+            textStrokePaint.alpha = alphaInt
+            canvas.drawText(c.text, c.x, floatY, textStrokePaint)
+
+            textPaint.typeface = tf
+            textPaint.textSize = 20f
+            textPaint.color = c.color
+            textPaint.alpha = alphaInt
+            canvas.drawText(c.text, c.x, floatY, textPaint)
+        }
+        textPaint.alpha = 255
+        textStrokePaint.alpha = 255
+
+        canvas.restore()
+        EffectRenderer.drawScreenEffectsLayer(canvas, effects, nowMs, cw, ch)
+    }
+
+    internal data class DebugEffectSnapshot(
+        val id: Int,
+        val spineAnimName: String?,
+        val anchorMode: String,
+        val fighterIndex: Int?,
+        val worldX: Float,
+        val worldY: Float,
+        val startMs: Long,
+        val durationMs: Long,
+    )
+
+    internal fun launchDirectStrikeForTest(
+        attackerIdx: Int,
+        targetIdx: Int,
+        actionChoice: ActionChoice = ActionChoice.ATTACK,
+    ) {
+        val att = fighters[attackerIdx]
+        val tg = fighters[targetIdx]
+        turnIndex = attackerIdx
+        activeTeam = att.team
+        phase = BattlePhase.AFTER
+        afterTimer = 1.3f
+        val x1 = tg.x + if (tg.x > att.x) -62f else 62f
+        dash = DashSequence(
+            attackerIdx = attackerIdx,
+            targetIdx = targetIdx,
+            homes = mutableMapOf(attackerIdx to att.x),
+            returns = mutableListOf(),
+            actionChoice = actionChoice,
+            phase = DashPhase.APPROACH,
+            t = 0f,
+            x0 = att.x,
+            x1 = x1,
+            dashDur = 0.1f,
+            waitDur = 0f,
+            strikeElapsed = 0f,
+            strikeDur = 0.8f,
+            xChaseStart = att.x,
+            xChaseEnd = tg.x,
+            lastCausedState = ChaseState.POPUP,
+        )
+    }
+
+    internal fun stepSimulationForTest(dtSec: Float) {
+        nowMs += (dtSec * 1000f).roundToInt().toLong()
+        lastNowMs = nowMs
+        update(dtSec)
+    }
+
+    internal fun debugActiveEffects(): List<DebugEffectSnapshot> = effects.map {
+        DebugEffectSnapshot(
+            id = it.id,
+            spineAnimName = it.spineAnimName ?: it.sheetAnim?.slug,
+            anchorMode = it.anchorMode,
+            fighterIndex = it.fighterIndex,
+            worldX = it.worldX,
+            worldY = it.worldY,
+            startMs = it.startMs,
+            durationMs = it.durationMs,
+        )
+    }
+
+    internal fun debugBeamPositions(): List<Pair<Float, Float>> = beams.map { it.x to it.y }
+
+    internal fun debugFighterPos(idx: Int): Triple<Float, Float, Boolean> {
+        val f = fighters[idx]
+        return Triple(f.x, f.y, f.air)
+    }
+
+    internal fun debugDashState(): Pair<String, Int> {
+        val d = dash ?: return "NONE" to 0
+        return d.phase.name to d.comboCount
+    }
+
+    internal fun debugChaserContext(): String {
+        val d = dash
+        val tg = d?.let { fighters[it.targetIdx] }
+        val owner = fighters[turnIndex]
+        val avail = d?.let { availableChasers(it).map { c -> "${c.fighter.index}:${c.chaser.slot}:${c.chaser.requiresStates}" } }
+        return "turnIdx=$turnIndex team=${owner.team} tgHp=${tg?.hp} tgAir=${tg?.air} tgState=${tg?.chaseState} lastCaused=${d?.lastCausedState} avail=$avail"
+    }
+
+    internal fun debugLastTargetHitYCheck(): List<Triple<Float, Float, String>> = particles.map {
+        Triple(it.x, it.y, it.kind)
+    }
+
+    /* ---------- Visual FX Helpers ---------- */
+
+    private fun addHits(delta: Int) {
+        hits += delta
+        hitsKey++
+        hitsTimer = 2.6f
+    }
+
+    private fun showComboBanner(state: ChaseState, skillName: String, comboCount: Int) {
+        comboBannerKey++
+        comboBanner = ComboBannerState(
+            stateLabel = CombatParser.CHASE_BANNER_LABELS[state] ?: "COMBO",
+            skillName = skillName,
+            comboCount = comboCount,
+            key = comboBannerKey,
+        )
+        comboBannerTimer = 2.6f
+    }
+
+    private fun pushCallout(text: String, x: Float, y: Float, color: Int) {
+        callouts.add(FloatingCallout(text, x, y, 1.6f, 1.6f, color))
+    }
+
+    private fun spawnDust(x: Float, y: Float, count: Int) {
+        for (i in 0 until count) {
+            particles.add(
+                SimpleParticle(
+                    kind = "circle",
+                    x = x + (Random.nextFloat() - 0.5f) * 32f,
+                    y = y - 2f,
+                    vx = (Random.nextFloat() - 0.5f) * 160f,
+                    vy = -55f - Random.nextFloat() * 95f,
+                    g = 300f,
+                    life = 0.55f + Random.nextFloat() * 0.35f,
+                    maxLife = 0.9f,
+                    r = 2f + Random.nextFloat() * 3f,
+                    color = Color.parseColor("#9A7B55"),
+                )
+            )
+        }
+    }
+
+    private fun spawnMuzzleBurst(x: Float, y: Float, angle: Float, nature: NatureKey) {
+        val col = CombatParser.NATURE_COLORS_INT[nature] ?: Color.parseColor("#F59E0B")
+        particles.add(SimpleParticle("ring", x, y, 0f, 0f, 0f, 0.25f, 0.25f, 4f, 95f, 3f, col))
+        for (i in 0 until 10) {
+            val a = angle + (Random.nextFloat() - 0.5f) * 1.1f
+            val spd = 120f + Random.nextFloat() * 210f
+            particles.add(
+                SimpleParticle(
+                    kind = "spark",
+                    x = x,
+                    y = y,
+                    vx = cos(a) * spd,
+                    vy = sin(a) * spd,
+                    g = 0f,
+                    life = 0.24f,
+                    maxLife = 0.24f,
+                    r = 2f,
+                    color = if (i % 2 == 0) Color.WHITE else col,
+                )
+            )
+        }
+    }
+
+    private fun spawnProjectileTrail(pr: Projectile, nature: NatureKey) {
+        val col = CombatParser.NATURE_COLORS_INT[nature] ?: Color.parseColor("#F59E0B")
+        if (nature == NatureKey.THUNDER) {
+            if (Random.nextFloat() < 0.7f) {
+                val a = Random.nextFloat() * (PI * 2.0).toFloat()
+                val s = 180f + Random.nextFloat() * 260f
+                particles.add(
+                    SimpleParticle(
+                        kind = "spark",
+                        x = pr.x,
+                        y = pr.y,
+                        vx = cos(a) * s,
+                        vy = sin(a) * s,
+                        g = 0f,
+                        life = 0.12f,
+                        maxLife = 0.12f,
+                        r = 1.6f,
+                        color = if (Random.nextFloat() < 0.5f) Color.WHITE else col,
+                    )
+                )
+            }
+        } else {
+            particles.add(
+                SimpleParticle(
+                    kind = "circle",
+                    x = pr.x + (Random.nextFloat() - 0.5f) * 8f,
+                    y = pr.y + (Random.nextFloat() - 0.5f) * 8f,
+                    vx = -pr.vx * 0.15f + (Random.nextFloat() - 0.5f) * 30f,
+                    vy = -pr.vy * 0.15f - 20f,
+                    g = if (nature == NatureKey.FIRE) -80f else 40f,
+                    life = 0.35f,
+                    maxLife = 0.35f,
+                    r = 2f + Random.nextFloat() * 2.2f,
+                    color = col,
+                )
+            )
+        }
+    }
+
+    private fun spawnTerrainBurst(x: Float, y: Float, hit: Boolean, nature: NatureKey) {
+        val col = CombatParser.NATURE_COLORS_INT[nature] ?: Color.parseColor("#F59E0B")
+        val r = if (hit) 76f else 36f
+        particles.add(SimpleParticle("ring", x, y, 0f, 0f, 0f, 0.35f, 0.35f, 6f, r * 4.5f, if (hit) 5f else 3f, col))
+        val count = if (hit) 34 else 16
+        for (i in 0 until count) {
+            val a = Random.nextFloat() * (PI * 2.0).toFloat()
+            val s = 80f + Random.nextFloat() * (if (hit) 380f else 200f)
+            particles.add(
+                SimpleParticle(
+                    kind = if (i % 2 == 0) "spark" else "circle",
+                    x = x,
+                    y = y,
+                    vx = cos(a) * s,
+                    vy = sin(a) * s - 60f,
+                    g = 320f,
+                    life = 0.45f + Random.nextFloat() * 0.4f,
+                    maxLife = 0.85f,
+                    r = 2f + Random.nextFloat() * 2.5f,
+                    color = if (i % 3 == 0) Color.WHITE else col,
+                )
+            )
+        }
+        spawnDust(x, y, if (hit) 18 else 9)
+    }
+
+    private fun spawnImpactSparks(x: Float, y: Float, big: Boolean, nature: NatureKey) {
+        val col = CombatParser.NATURE_COLORS_INT[nature] ?: Color.parseColor("#F59E0B")
+        particles.add(SimpleParticle("circle", x, y, 0f, 0f, 0f, 0.14f, 0.14f, if (big) 44f else 24f, color = Color.WHITE))
+        val count = if (big) 22 else 12
+        for (i in 0 until count) {
+            val a = Random.nextFloat() * (PI * 2.0).toFloat()
+            val s = 200f + Random.nextFloat() * (if (big) 500f else 280f)
+            particles.add(
+                SimpleParticle(
+                    kind = "spark",
+                    x = x,
+                    y = y,
+                    vx = cos(a) * s,
+                    vy = sin(a) * s,
+                    g = 0f,
+                    life = 0.28f + Random.nextFloat() * 0.18f,
+                    maxLife = 0.46f,
+                    r = 2f + Random.nextFloat() * 2f,
+                    color = if (i % 2 == 0) col else Color.parseColor("#FBBF24"),
+                )
+            )
+        }
+    }
+
+    private fun spawnBeams(x: Float, y: Float, dir: Int) {
+        for (offset in listOf(-0.55f, 0.55f)) {
+            beams.add(SlashBeam(x, y, offset + if (dir > 0) 0f else PI.toFloat(), 0.35f, 0.35f, Color.WHITE))
+        }
+    }
+
+    /* ---------- Snapshot Emission ---------- */
+
+    private fun toFighterHud(f: FighterEntity): FighterHudState {
+        val e = f.runtime.entry
+        return FighterHudState(
+            index = f.index,
+            team = f.team,
+            id = e.id,
+            name = e.name,
+            faceRef = e.previewFaceRef,
+            artRef = e.previewArtRef,
+            icoRef = e.previewIcoRef,
+            nature = e.combat.nature,
+            natureLabel = e.combat.natureLabel,
+            roleLabel = e.combat.roleLabel,
+            hp = ceil(f.hp.toDouble()).toInt(),
+            maxHp = f.maxHp,
+            chakra = floor(f.chakra.toDouble()).toInt(),
+            armedAction = f.armedAction,
+            totalDamage = f.totalDamage,
+            biggestHit = f.biggestHit,
+            statuses = StatusSnapshot(f.burn, f.poison, f.paralysis, f.seal, f.slow, f.shield),
+            combat = e.combat,
+        )
+    }
+
+    private fun previewTurnQueue(length: Int): List<Int> {
+        val queue = mutableListOf(turnIndex)
+        val cursor = intArrayOf(turnCursor[0], turnCursor[1])
+        var team = activeTeam
+        while (queue.size < length) {
+            team = if (team == 0) 1 else 0
+            val members = teamMembers(team)
+            var next = members[0]
+            for (step in 1..members.size) {
+                val slot = (cursor[team] + step) % members.size
+                if (members[slot].hp > 0f) {
+                    cursor[team] = slot
+                    next = members[slot]
+                    break
+                }
+            }
+            queue.add(next.index)
+        }
+        return queue
+    }
+
+    fun emitUi(force: Boolean) {
+        if (!force && nowMs - lastUiEmitMs < 90L) return
+        lastUiEmitMs = nowMs
+        val active = fighters[turnIndex]
+        val moveCap = if (active.slow > 0) MOVE_BUDGET * 0.5f else MOVE_BUDGET
+        onUiUpdate(
+            BattleUiSnapshot(
+                turnIndex = turnIndex,
+                activeTeam = activeTeam,
+                teamSize = teamSize,
+                focus = focus[0] to focus[1],
+                turnQueue = previewTurnQueue(3),
+                phase = phase,
+                round = round,
+                maxRounds = getMaxRounds(),
+                timerSec = max(0, ceil(timerSec.toDouble()).toInt()),
+                wind = wind,
+                hits = hits,
+                hitsKey = hitsKey,
+                hitsVisible = hitsTimer > 0f && hits > 0,
+                comboBanner = comboBanner,
+                cutIn = cutInPending?.let {
+                    CutInState(
+                        active = it.active,
+                        showVideo = it.showVideo,
+                        videoRef = it.videoRef,
+                        icoRef = it.icoRef,
+                        skillName = it.skillName,
+                        ninjaName = it.ninjaName,
+                    )
+                },
+                fighters = fighters.map(::toFighterHud),
+                winnerTeam = winnerTeam,
+                moveRemainingRatio = max(0f, 1f - active.moveUsed / max(1f, moveCap)),
+            )
+        )
+    }
+}

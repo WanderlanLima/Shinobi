@@ -1,0 +1,184 @@
+{
+  "skeleton": {
+    "hash": "efeito_zhihuozaishen.exato",
+    "spine": "3.8.99",
+    "x": -67,
+    "y": 70,
+    "width": 188,
+    "height": 50,
+    "fps": 24,
+    "images": "./"
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "L0",
+      "parent": "root"
+    },
+    {
+      "name": "L1",
+      "parent": "root"
+    }
+  ],
+  "slots": [
+    {
+      "name": "L0+flash_lighten",
+      "bone": "L0",
+      "blend": "additive",
+      "blendFlash": "lighten"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "L0+flash_lighten": {
+          "a0": {
+            "x": 0,
+            "y": 0,
+            "width": 188,
+            "height": 50
+          },
+          "a1": {
+            "x": 0,
+            "y": -1,
+            "width": 200,
+            "height": 48
+          },
+          "a2": {
+            "x": 0,
+            "y": 0,
+            "width": 38,
+            "height": 38
+          },
+          "a2@n2_2": {
+            "x": 0,
+            "y": 0,
+            "width": 38,
+            "height": 38
+          }
+        }
+      }
+    }
+  ],
+  "events": {
+    "no:fim": {}
+  },
+  "animations": {
+    "effect": {
+      "slots": {
+        "L0+flash_lighten": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "a0"
+            },
+            {
+              "time": 0.0417,
+              "name": "a1"
+            },
+            {
+              "time": 0.0833,
+              "name": "a2"
+            },
+            {
+              "time": 0.2917,
+              "name": "a2@n2_2"
+            }
+          ],
+          "color": [
+            {
+              "time": 0,
+              "color": "ffffffff",
+              "curve": "stepped"
+            },
+            {
+              "time": 0.0417,
+              "color": "ffffffff",
+              "curve": "stepped"
+            },
+            {
+              "time": 0.0833,
+              "color": "ffffffff"
+            },
+            {
+              "time": 0.2917,
+              "color": "ffffff80",
+              "curve": "stepped"
+            }
+          ]
+        }
+      },
+      "bones": {
+        "L0": {
+          "translate": [
+            {
+              "time": 0,
+              "x": 27,
+              "y": 95,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.0833,
+              "x": 27,
+              "y": 95
+            },
+            {
+              "time": 0.2917,
+              "x": 27,
+              "y": 95,
+              "curve": "stepped"
+            }
+          ],
+          "rotate": [
+            {
+              "time": 0,
+              "angle": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.0833,
+              "angle": 0
+            },
+            {
+              "time": 0.1875,
+              "angle": 107
+            },
+            {
+              "time": 0.2917,
+              "angle": 214,
+              "curve": "stepped"
+            }
+          ],
+          "scale": [
+            {
+              "time": 0,
+              "x": 1,
+              "y": 1,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.0833,
+              "x": 1,
+              "y": 1
+            },
+            {
+              "time": 0.2917,
+              "x": 0.24,
+              "y": 0.24,
+              "curve": "stepped"
+            }
+          ]
+        }
+      },
+      "events": [
+        {
+          "time": 0.3333,
+          "name": "no:fim"
+        }
+      ]
+    }
+  }
+}
