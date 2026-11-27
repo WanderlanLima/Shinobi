@@ -10,12 +10,16 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import com.example.model.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class ActiveEffectInstance(
     val id: Int,
@@ -35,6 +39,18 @@ data class ActiveEffectInstance(
     val spineAnimName: String? = null,
 )
 
+data class SpineBounds(
+    val minX: Float,
+    val maxX: Float,
+    val minCanvasY: Float,
+    val maxCanvasY: Float,
+) {
+    val width: Float get() = maxX - minX
+    val height: Float get() = maxCanvasY - minCanvasY
+    val centerX: Float get() = (minX + maxX) * 0.5f
+    val centerCanvasY: Float get() = (minCanvasY + maxCanvasY) * 0.5f
+}
+
 object EffectRenderer {
 
     private val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -44,6 +60,22 @@ object EffectRenderer {
     private val srcRectTmp = Rect()
     private val dstRectTmp = RectF()
     private val matrixTmp = Matrix()
+
+    private data class SpineSlotRect(
+        val minX: Float,
+        val maxX: Float,
+        val minCanvasY: Float,
+        val maxCanvasY: Float,
+        val area: Float,
+    ) {
+        val width: Float get() = maxX - minX
+        val height: Float get() = maxCanvasY - minCanvasY
+        val centerX: Float get() = (minX + maxX) * 0.5f
+        val centerCanvasY: Float get() = (minCanvasY + maxCanvasY) * 0.5f
+    }
+
+    private data class CachedBoundsEntry(val bounds: SpineBounds?)
+    private val screenBoundsCache = ConcurrentHashMap<String, CachedBoundsEntry>()
 
     fun parseHexRgba(s: String?): FloatArray {
         val hex = s ?: "ffffffff"
@@ -211,6 +243,193 @@ object EffectRenderer {
             )
         }
         return world
+    }
+
+    private fun collectVisibleSlotRects(
+        sp: LegacySpineData,
+        animName: String,
+        elapsedSec: Float,
+        minAlpha: Float = 0.04f,
+    ): List<SpineSlotRect> {
+        val an = sp.anims[animName] ?: return emptyList()
+        val worldBones = computeSpinePose(sp, animName, elapsedSec)
+        val out = ArrayList<SpineSlotRect>(sp.slots.size)
+        for (s in sp.slots) {
+            val sl = an.slots[s.name]
+            var attName = s.attachment
+            if (sl != null && sl.attachment.isNotEmpty()) {
+                var current: SpineKeyframe? = null
+                for (kf in sl.attachment) {
+                    if (kf.time <= elapsedSec) current = kf else break
+                }
+                if (current != null) attName = current.name
+            }
+            val att = attName?.let { sp.sk[s.name]?.get(it) } ?: continue
+            val regionKey = att.path ?: att.name ?: attName
+            val rg = sp.rg[regionKey] ?: continue
+
+            val slotCol = when {
+                sl != null && sl.color.isNotEmpty() -> sampleColorTimeline(sl.color, elapsedSec)
+                sl != null && sl.twoColorLight.isNotEmpty() -> sampleColorTimeline(sl.twoColorLight, elapsedSec)
+                else -> parseHexRgba(s.color)
+            }
+            val attCol = parseHexRgba(att.color)
+            val alpha = slotCol[3] * attCol[3]
+            if (alpha < minAlpha) continue
+
+            val boneIdx = sp.bi[s.bone] ?: continue
+            val wb = worldBones.getOrNull(boneIdx) ?: continue
+            val ar = (att.rotation * PI / 180.0).toFloat()
+            val sX = att.scaleX
+            val sY = att.scaleY
+            val owSafe = max(1f, (if (rg.ow > 0) rg.ow else rg.w).toFloat())
+            val ohSafe = max(1f, (if (rg.oh > 0) rg.oh else rg.h).toFloat())
+            val kx = (att.width ?: owSafe) / owSafe
+            val ky = (att.height ?: ohSafe) / ohSafe
+            val dx = (-rg.ow / 2f + rg.ox) * kx
+            val dy = -((-rg.oh / 2f + rg.oy) * ky + rg.h * ky)
+            val dw = rg.w * kx
+            val dh = rg.h * ky
+            val cosAr = cos(ar)
+            val sinAr = sin(ar)
+
+            var sMinX = Float.POSITIVE_INFINITY
+            var sMaxX = Float.NEGATIVE_INFINITY
+            var sMinY = Float.POSITIVE_INFINITY
+            var sMaxY = Float.NEGATIVE_INFINITY
+            for (cIdx in 0 until 4) {
+                val lx = if ((cIdx and 1) == 0) dx else dx + dw
+                val ly = if ((cIdx and 2) == 0) dy else dy + dh
+                val ax = cosAr * sX * lx - sinAr * sY * (-ly) + att.x
+                val ay = sinAr * sX * lx + cosAr * sY * (-ly) + att.y
+                val wx = wb.a * ax + wb.b * ay + wb.x
+                val wy = -(wb.c * ax + wb.d * ay + wb.y)
+                if (wx < sMinX) sMinX = wx
+                if (wx > sMaxX) sMaxX = wx
+                if (wy < sMinY) sMinY = wy
+                if (wy > sMaxY) sMaxY = wy
+            }
+            val w = sMaxX - sMinX
+            val h = sMaxY - sMinY
+            if (w <= 1f || h <= 1f) continue
+            out.add(SpineSlotRect(sMinX, sMaxX, sMinY, sMaxY, w * h))
+        }
+        return out
+    }
+
+    fun estimateForwardImpactReachSpineUnits(
+        sp: LegacySpineData,
+        animName: String,
+        sampleTimesSec: List<Float>,
+    ): Float? {
+        if (!sp.anims.containsKey(animName) || sampleTimesSec.isEmpty()) return null
+        var maxCenterX = Float.NEGATIVE_INFINITY
+        for (tSec in sampleTimesSec) {
+            val rects = collectVisibleSlotRects(sp, animName, tSec, minAlpha = 0.05f)
+            if (rects.isEmpty()) continue
+            val forward = rects.filter { r ->
+                r.width < 1450f && r.height < 900f && r.centerX > 35f
+            }
+            if (forward.isEmpty()) continue
+            val groundOrMid = forward.filter { it.maxCanvasY > -360f }
+            val chosen = groundOrMid.ifEmpty { forward }
+            var weightedSum = 0f
+            var weightTotal = 0f
+            for (r in chosen) {
+                val w = min(r.area, 120_000f)
+                weightedSum += r.centerX * w
+                weightTotal += w
+            }
+            if (weightTotal > 0f) {
+                val cx = weightedSum / weightTotal
+                if (cx > maxCenterX) maxCenterX = cx
+            }
+        }
+        return if (maxCenterX > 0f) maxCenterX else null
+    }
+
+    fun computeScreenEffectBounds(sp: LegacySpineData, animName: String): SpineBounds? {
+        if (!sp.anims.containsKey(animName)) return null
+        val cacheKey = "${System.identityHashCode(sp)}:$animName"
+        screenBoundsCache[cacheKey]?.let { return it.bounds }
+
+        val dur = max(0.1f, sp.dur[animName] ?: 0.7f)
+        val allRects = mutableListOf<SpineSlotRect>()
+        val sampleCount = 12
+        for (i in 0..sampleCount) {
+            val tSec = (i.toFloat() / sampleCount) * dur
+            allRects.addAll(collectVisibleSlotRects(sp, animName, tSec, minAlpha = 0.05f))
+        }
+        if (allRects.isEmpty()) {
+            screenBoundsCache[cacheKey] = CachedBoundsEntry(null)
+            return null
+        }
+
+        // Compute area-weighted center and filter out minor far-flying streak outliers (e.g. offscreen speed lines)
+        var totalW = 0f
+        var sumCx = 0f
+        var sumCy = 0f
+        for (r in allRects) {
+            val w = min(r.area, 250_000f)
+            totalW += w
+            sumCx += r.centerX * w
+            sumCy += r.centerCanvasY * w
+        }
+        val meanCx = sumCx / max(1f, totalW)
+        val meanCy = sumCy / max(1f, totalW)
+
+        var varX = 0f
+        for (r in allRects) {
+            val w = min(r.area, 250_000f)
+            val dx = r.centerX - meanCx
+            varX += dx * dx * w
+        }
+        val stdX = sqrt(varX / max(1f, totalW))
+        val keepRadiusX = max(550f, stdX * 1.65f)
+        val coreRects = allRects.filter { abs(it.centerX - meanCx) <= keepRadiusX }
+        val coreArea = coreRects.sumOf { min(it.area, 250_000f).toDouble() }.toFloat()
+        val chosen = if (coreRects.isNotEmpty() && coreArea >= totalW * 0.75f) coreRects else allRects
+
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (r in chosen) {
+            if (r.minX < minX) minX = r.minX
+            if (r.maxX > maxX) maxX = r.maxX
+            if (r.minCanvasY < minY) minY = r.minCanvasY
+            if (r.maxCanvasY > maxY) maxY = r.maxCanvasY
+        }
+        val result = if (minX.isFinite() && maxX > minX && minY.isFinite() && maxY > minY) {
+            SpineBounds(minX, maxX, minY, maxY)
+        } else {
+            SpineBounds(meanCx - 320f, meanCx + 320f, meanCy - 180f, meanCy + 180f)
+        }
+        screenBoundsCache[cacheKey] = CachedBoundsEntry(result)
+        return result
+    }
+
+    internal fun computeScreenEffectDrawTransform(
+        eff: ActiveEffectInstance,
+        widthPx: Int,
+        heightPx: Int,
+    ): Triple<Float, Float, Float> {
+        val defaultScale = (heightPx / 640f).coerceAtLeast(0.5f)
+        val cx = widthPx / 2f
+        val cy = heightPx / 2f
+        if (eff.kind == "legacy-spine" && eff.spineData != null && eff.spineAnimName != null) {
+            val bounds = computeScreenEffectBounds(eff.spineData, eff.spineAnimName)
+            if (bounds != null && bounds.width > 40f && bounds.height > 40f) {
+                val fitScale = min(
+                    widthPx / (bounds.width * 0.96f),
+                    heightPx / (bounds.height * 0.96f),
+                ).coerceAtLeast(0.35f)
+                val drawX = cx - bounds.centerX * fitScale
+                val drawY = cy - bounds.centerCanvasY * fitScale
+                return Triple(drawX, drawY, fitScale)
+            }
+        }
+        return Triple(cx, cy, defaultScale)
     }
 
     private fun drawTintedRegion(
@@ -422,13 +641,11 @@ object EffectRenderer {
         widthPx: Int,
         heightPx: Int,
     ) {
-        val screenScale = (heightPx / 640f).coerceAtLeast(0.5f)
-        val cx = widthPx / 2f
-        val cy = heightPx / 2f
         for (eff in effects) {
             if (eff.anchorMode != "screen") continue
             val elapsedMs = nowMs - eff.startMs
             if (elapsedMs < 0L || elapsedMs > eff.durationMs) continue
+            val (drawX, drawY, screenScale) = computeScreenEffectDrawTransform(eff, widthPx, heightPx)
             val screenEff = eff.copy(dir = 1, charWorldScale = screenScale)
             if (screenEff.kind == "spritesheet" && screenEff.sheetAnim != null) {
                 SpriteAnimator.drawCompiledAnimationFrame(
@@ -436,14 +653,14 @@ object EffectRenderer {
                     anim = screenEff.sheetAnim,
                     elapsedMs = elapsedMs,
                     loop = false,
-                    worldX = cx,
-                    worldY = cy,
+                    worldX = drawX,
+                    worldY = drawY,
                     dir = 1,
                     nativeFacing = "right",
                     charWorldScale = screenScale,
                 )
             } else if (screenEff.kind == "legacy-spine") {
-                drawLegacySpineEffect(canvas, screenEff, cx, cy, elapsedMs / 1000f)
+                drawLegacySpineEffect(canvas, screenEff, drawX, drawY, elapsedMs / 1000f)
             }
         }
     }

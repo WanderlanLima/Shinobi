@@ -388,6 +388,8 @@ class ShinobiBattleEngine(
         }
     }
 
+    private var softwareTerrain = false
+
     private fun generateTerrain() {
         val g = terrainCanvas
         g.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
@@ -466,6 +468,16 @@ class ShinobiBattleEngine(
         }
         g.drawPath(rimPath, rimPaint)
         refreshTerrainMask()
+        if (terrainMask.none { ((it ushr 24) and 0xFF) > 100 }) {
+            softwareTerrain = true
+            val solidColor = Color.parseColor("#413124")
+            for (xi in 0 until WORLD_W) {
+                val hy = ceil(heightAt(xi.toFloat()).toDouble()).toInt().coerceIn(0, WORLD_H)
+                for (yi in hy until WORLD_H) {
+                    terrainMask[yi * WORLD_W + xi] = solidColor
+                }
+            }
+        }
     }
 
     private fun refreshTerrainMask() {
@@ -498,7 +510,24 @@ class ShinobiBattleEngine(
             xfermode = srcAtopXfer
         }
         terrainCanvas.drawCircle(x, y, radius + 3f, rimPaint)
-        refreshTerrainMask()
+        if (softwareTerrain) {
+            val r2 = radius * radius
+            val x0 = max(0, floor((x - radius).toDouble()).toInt())
+            val x1 = min(WORLD_W - 1, ceil((x + radius).toDouble()).toInt())
+            val y0 = max(0, floor((y - radius).toDouble()).toInt())
+            val y1 = min(WORLD_H - 1, ceil((y + radius).toDouble()).toInt())
+            for (yi in y0..y1) {
+                val dy = yi - y
+                for (xi in x0..x1) {
+                    val dx = xi - x
+                    if (dx * dx + dy * dy <= r2) {
+                        terrainMask[yi * WORLD_W + xi] = 0
+                    }
+                }
+            }
+        } else {
+            refreshTerrainMask()
+        }
     }
 
     /* ---------- Public Controls ---------- */
@@ -532,8 +561,9 @@ class ShinobiBattleEngine(
         cutInPending = null
         pending.ribbonRunnable?.let { mainHandler.removeCallbacks(it) }
         pending.safetyRunnable?.let { mainHandler.removeCallbacks(it) }
-        emitUi(true)
+        lastNowMs = System.nanoTime() / 1_000_000L
         pending.onDone()
+        emitUi(true)
     }
 
     fun centerCameraOnActive() {
@@ -658,11 +688,14 @@ class ShinobiBattleEngine(
                     val actionParts = events.particles.filter { it.anchorMode != "screen" }
                     val minClimaxMs = max(240, (animDurMs * 0.25f).roundToInt())
                     val maxPartMs = actionParts.maxOfOrNull { it.timeMs } ?: 0
-                    rawHits = if (actionParts.isNotEmpty() && maxPartMs >= minClimaxMs) {
-                        actionParts.map { max(80, it.timeMs) }
-                    } else {
-                        val fallbackMs = (animDurMs * 0.48f).roundToInt().coerceIn(240, max(280, animDurMs - 160))
-                        listOf(fallbackMs)
+                    val lateSounds = events.sounds
+                        .filter { it.timeMs >= (animDurMs * 0.30f).roundToInt() }
+                        .map { it.timeMs }
+                        .distinct()
+                    rawHits = when {
+                        actionParts.isNotEmpty() && maxPartMs >= minClimaxMs -> actionParts.map { max(80, it.timeMs) }
+                        lateSounds.isNotEmpty() -> lateSounds
+                        else -> listOf((animDurMs * 0.48f).roundToInt().coerceIn(240, max(280, animDurMs - 160)))
                     }
                 }
             }
@@ -688,24 +721,28 @@ class ShinobiBattleEngine(
     }
 
     private fun computeStrikeDurationSec(att: FighterEntity, anim: CompiledAnimation?): Float {
-        var maxMs = max(450, anim?.durationMs ?: 650)
+        val animDurMs = anim?.durationMs ?: 650
+        var maxMs = max(450, animDurMs)
         val tl = att.timeline
         val ev = tl?.events
         if (ev != null) {
             for (p in ev.particles) {
-                maxMs = max(maxMs, p.timeMs + min(1200, getEffectDurationMs(att.runtime, p.spineId, p.effectAnim)))
+                val effDur = getEffectDurationMs(att.runtime, p.spineId, p.effectAnim)
+                val capDur = if (animDurMs > 2600) effDur else min(1200, effDur)
+                maxMs = max(maxMs, p.timeMs + capDur)
             }
             for (h in ev.hits) {
                 maxMs = max(maxMs, h.timeMs + min(900, getEffectDurationMs(att.runtime, h.spineId, h.effectAnim)))
             }
             for (s in ev.sounds) {
-                maxMs = max(maxMs, min(2200, s.timeMs + 140))
+                val capSound = if (animDurMs > 2600) s.timeMs + 200 else min(2200, s.timeMs + 140)
+                maxMs = max(maxMs, capSound)
             }
             tl.strike?.hitTimestampsMs?.forEach { tMs ->
                 maxMs = max(maxMs, tMs + 220)
             }
         }
-        return (maxMs / 1000f).coerceIn(0.5f, 2.6f)
+        return (maxMs / 1000f).coerceIn(0.5f, 10.0f)
     }
 
     private fun lookupEffectSheet(runtime: LoadedNinjaRuntime, spineId: String, effectAnim: String): CompiledAnimation? {
@@ -821,6 +858,15 @@ class ShinobiBattleEngine(
             if (!tl.firedSounds.contains(idx) && elapsedMs >= sEv.timeMs) {
                 tl.firedSounds.add(idx)
                 playSoundByName(f.runtime, sEv.soundName)
+            }
+        }
+
+        tl.events.videos.forEachIndexed { idx, vEv ->
+            if (!tl.firedVideos.contains(idx) && elapsedMs >= vEv.timeMs) {
+                tl.firedVideos.add(idx)
+                if (triggerTimelineVideoCutIn(f, tl, vEv, elapsedMs)) {
+                    return
+                }
             }
         }
 
@@ -1255,8 +1301,19 @@ class ShinobiBattleEngine(
             isSkill -> ActionChoice.SKILL
             else -> ActionChoice.ATTACK
         }
+        val roleForChoice = when (effectiveChoice) {
+            ActionChoice.ULTIMATE -> AnimRoleKey.ULTIMATE
+            ActionChoice.SKILL -> AnimRoleKey.SKILL
+            ActionChoice.ATTACK -> AnimRoleKey.ATTACK
+        }
+        val specForChoice = when (effectiveChoice) {
+            ActionChoice.ULTIMATE -> att.runtime.entry.combat.ultimate
+            ActionChoice.SKILL -> att.runtime.entry.combat.skill
+            ActionChoice.ATTACK -> att.runtime.entry.combat.attack
+        }
+        val stopDist = computeStrikeStopDistance(att, roleForChoice, specForChoice.animSlug)
         focus[hitFighter.team] = hitFighter.index
-        val x1 = hitFighter.x + if (hitFighter.x > att.x) -62f else 62f
+        val x1 = (hitFighter.x + if (hitFighter.x > att.x) -stopDist else stopDist).coerceIn(30f, WORLD_W - 30f)
         val dashSeq = DashSequence(
             attackerIdx = att.index,
             targetIdx = hitFighter.index,
@@ -1275,58 +1332,85 @@ class ShinobiBattleEngine(
             xChaseEnd = hitFighter.x,
             lastCausedState = ChaseState.POPUP,
         )
-        if (effectiveChoice == ActionChoice.ULTIMATE) {
-            triggerUltimateCutIn(att) { dash = dashSeq }
-        } else {
-            dash = dashSeq
-        }
+        dash = dashSeq
         emitUi(true)
     }
 
-    private fun triggerUltimateCutIn(att: FighterEntity, onDone: () -> Unit) {
+    private fun triggerTimelineVideoCutIn(
+        att: FighterEntity,
+        tl: ActiveTimeline,
+        vEv: AnimationVideoEvent,
+        triggerElapsedMs: Int,
+    ): Boolean {
+        if (cutInPending != null) return false
         val combat = att.runtime.entry.combat
-        val ultAnim = getFighterAnim(
-            att,
-            CombatParser.resolveRoleAnimationSlug(att.runtime.roles, att.runtime.animations.keys, AnimRoleKey.ULTIMATE),
-        )
-        val vidKey = ultAnim?.eventsMs?.videos?.firstOrNull()?.key
-        var videoRef = if (!vidKey.isNullOrBlank()) {
+        val vidKey = vEv.key
+        val videoRef = (if (vidKey.isNotBlank()) {
             att.runtime.videoRefs[vidKey]
                 ?: att.runtime.videoRefs[vidKey.lowercase()]
                 ?: att.runtime.videoRefs[CombatParser.toGameSlug(vidKey, "video")]
-        } else null
-        if (videoRef == null) {
-            videoRef = att.runtime.videoRefs["ultimate"] ?: att.runtime.videoRefs.values.firstOrNull()
-        }
+        } else null) ?: att.runtime.videoRefs["ultimate"] ?: att.runtime.videoRefs.values.firstOrNull()
+        if (videoRef == null) return false
+
+        val nextImpact = tl.strike?.hitTimestampsMs?.firstOrNull { it > vEv.timeMs + 1200 }
+        val nextSound = tl.events.sounds.firstOrNull { it.timeMs > vEv.timeMs + 1200 }?.timeMs
+        val nextHit = tl.events.hits.firstOrNull { it.timeMs > vEv.timeMs + 1200 }?.timeMs
+        val nextParticle = tl.events.particles.firstOrNull { it.timeMs > vEv.timeMs + 1200 }?.timeMs
+        val resumeCandidates = listOfNotNull(
+            nextImpact?.minus(320),
+            nextSound?.minus(240),
+            nextHit?.minus(280),
+            nextParticle?.minus(220),
+        )
+        val resumeTargetMs = resumeCandidates.minOrNull()?.coerceAtLeast(vEv.timeMs) ?: vEv.timeMs
+        val skipHoldMs = (resumeTargetMs - triggerElapsedMs).coerceAtLeast(0).toLong()
 
         val pending = CutInPending(
             active = true,
-            showVideo = false,
+            showVideo = true,
             videoRef = videoRef,
             icoRef = att.runtime.entry.previewIcoRef ?: att.runtime.entry.previewFaceRef,
             skillName = combat.ultimate.name,
             ninjaName = att.runtime.entry.name,
-            onDone = onDone,
+            onDone = {
+                if (skipHoldMs > 0L) {
+                    att.animStartMs -= skipHoldMs
+                    att.lockSec = max(0f, att.lockSec - skipHoldMs / 1000f)
+                    for (i in effects.indices) {
+                        val eff = effects[i]
+                        if (eff.fighterIndex == att.index || eff.anchorMode == "screen") {
+                            effects[i] = eff.copy(startMs = eff.startMs - skipHoldMs)
+                        }
+                    }
+                    dash?.let { d ->
+                        if (d.attackerIdx == att.index && (d.phase == DashPhase.STRIKE || d.phase == DashPhase.CHASE_STRIKE)) {
+                            d.strikeElapsed += skipHoldMs / 1000f
+                        }
+                    }
+                    tl.events.sounds.forEachIndexed { idx, sEv ->
+                        if (sEv.timeMs in (vEv.timeMs + 1)..resumeTargetMs) {
+                            tl.firedSounds.add(idx)
+                        }
+                    }
+                    tl.events.particles.forEachIndexed { idx, pEv ->
+                        if (pEv.timeMs in (vEv.timeMs + 1)..resumeTargetMs) {
+                            tl.firedParticles.add(idx)
+                        }
+                    }
+                    tl.events.hits.forEachIndexed { idx, hEv ->
+                        if (hEv.timeMs in (vEv.timeMs + 1)..resumeTargetMs) {
+                            tl.firedParticles.add(10000 + idx)
+                        }
+                    }
+                }
+            },
         )
         cutInPending = pending
+        val rSafety = Runnable { finishCutInVideo() }
+        pending.safetyRunnable = rSafety
+        mainHandler.postDelayed(rSafety, 10000L)
         emitUi(true)
-
-        val r1 = Runnable {
-            if (cutInPending !== pending || disposed) return@Runnable
-            if (videoRef != null) {
-                pending.showVideo = true
-                emitUi(true)
-                val rSafety = Runnable { finishCutInVideo() }
-                pending.safetyRunnable = rSafety
-                mainHandler.postDelayed(rSafety, 8000L)
-            } else {
-                val rSafety = Runnable { finishCutInVideo() }
-                pending.safetyRunnable = rSafety
-                mainHandler.postDelayed(rSafety, 480L)
-            }
-        }
-        pending.ribbonRunnable = r1
-        mainHandler.postDelayed(r1, 900L)
+        return true
     }
 
     private fun beginMeleeStrike(d: DashSequence, isChase: Boolean) {
@@ -1450,29 +1534,48 @@ class ShinobiBattleEngine(
         if (f.animSlug != moveSlug) playFighterRole(f, AnimRoleKey.MOVE, loop = true, lockSec = 0f)
     }
 
-    private fun computeChaseStopDistance(ally: FighterEntity, chaser: ChaseSkillSpec): Float {
+    private fun computeStrikeStopDistance(
+        att: FighterEntity,
+        role: AnimRoleKey,
+        preferredSlug: String? = null,
+    ): Float {
         val animSlug = CombatParser.resolveRoleAnimationSlug(
-            ally.runtime.roles,
-            ally.runtime.animations.keys,
-            AnimRoleKey.CHASE,
-            chaser.animSlug,
+            att.runtime.roles,
+            att.runtime.animations.keys,
+            role,
+            preferredSlug,
         )
-        val anim = getFighterAnim(ally, animSlug)
+        val anim = getFighterAnim(att, animSlug)
         val events = anim?.eventsMs?.particles?.takeIf { it.isNotEmpty() }
-            ?: ally.runtime.actionEvents[AnimRoleKey.CHASE]?.particles
+            ?: att.runtime.actionEvents[role]?.particles
             ?: emptyList()
+        val impactMs = anim?.impactMs.orEmpty()
+
+        var bestReach = 0f
         for (pEv in events) {
             if (pEv.anchorMode != "attacker") continue
-            val sp = ally.runtime.legacySpineEffects[pEv.spineId]
-                ?: ally.runtime.legacySpineEffects[pEv.spineId.lowercase()]
-                ?: ally.runtime.legacySpineEffects[CombatParser.toGameSlug(pEv.spineId, "effect")]
+            val sp = att.runtime.legacySpineEffects[pEv.spineId]
+                ?: att.runtime.legacySpineEffects[pEv.spineId.lowercase()]
+                ?: att.runtime.legacySpineEffects[CombatParser.toGameSlug(pEv.spineId, "effect")]
                 ?: continue
-            if (sp.skeletonX > 20f && sp.skeletonWidth > 40f) {
-                val reachWorld = (sp.skeletonX + sp.skeletonWidth * 0.35f) * ally.runtime.charWorldScale
-                return reachWorld.coerceIn(60f, 122f)
+            val spDur = max(0.2f, sp.dur[pEv.effectAnim] ?: 0.7f)
+            val fromImpact = impactMs
+                .map { (it - pEv.timeMs) / 1000f }
+                .filter { it in 0.04f..spDur }
+            val sampleTimes = fromImpact.ifEmpty {
+                listOf(0.25f, 0.45f, 0.65f, 0.80f).map { it * spDur }
+            }
+            val reachSpine = EffectRenderer.estimateForwardImpactReachSpineUnits(sp, pEv.effectAnim, sampleTimes)
+            if (reachSpine != null) {
+                val reachWorld = reachSpine * att.runtime.charWorldScale
+                if (reachWorld > bestReach) bestReach = reachWorld
             }
         }
-        return 60f
+        return if (bestReach > 0f) bestReach.coerceIn(60f, 300f) else 62f
+    }
+
+    private fun computeChaseStopDistance(ally: FighterEntity, chaser: ChaseSkillSpec): Float {
+        return computeStrikeStopDistance(ally, AnimRoleKey.CHASE, chaser.animSlug)
     }
 
     private fun queueReturn(d: DashSequence, f: FighterEntity) {
@@ -1643,14 +1746,17 @@ class ShinobiBattleEngine(
     fun stepAndRender(canvas: Canvas, widthPx: Int, heightPx: Int, densityVal: Float) {
         if (disposed) return
         updateViewportSize(widthPx, heightPx, densityVal)
-        val now = System.nanoTime() / 1_000_000L
-        val dt = ((now - lastNowMs) / 1000f).coerceIn(0.001f, 0.05f)
-        lastNowMs = now
-        nowMs = now
+        val wallNow = System.nanoTime() / 1_000_000L
+        val wallDeltaMs = (wallNow - lastNowMs).coerceAtLeast(0L)
+        lastNowMs = wallNow
+        if (cutInPending == null) {
+            val dt = (wallDeltaMs / 1000f).coerceIn(0.001f, 0.05f)
+            nowMs += wallDeltaMs
+            update(dt)
+        }
 
-        update(dt)
         render(canvas, widthPx, heightPx)
-        if (now - lastUiEmitMs > 90L) {
+        if (nowMs - lastUiEmitMs > 90L) {
             emitUi(false)
         }
     }
@@ -2250,7 +2356,20 @@ class ShinobiBattleEngine(
         activeTeam = att.team
         phase = BattlePhase.AFTER
         afterTimer = 1.3f
-        val x1 = tg.x + if (tg.x > att.x) -62f else 62f
+        val role = when (actionChoice) {
+            ActionChoice.ULTIMATE -> AnimRoleKey.ULTIMATE
+            ActionChoice.SKILL -> AnimRoleKey.SKILL
+            ActionChoice.ATTACK -> AnimRoleKey.ATTACK
+        }
+        val spec = when (actionChoice) {
+            ActionChoice.ULTIMATE -> att.runtime.entry.combat.ultimate
+            ActionChoice.SKILL -> att.runtime.entry.combat.skill
+            ActionChoice.ATTACK -> att.runtime.entry.combat.attack
+        }
+        if (actionChoice == ActionChoice.ULTIMATE) att.chakra = 100f
+        if (actionChoice == ActionChoice.SKILL) att.chakra = max(att.chakra, spec.chakraCost.toFloat())
+        val stopDist = computeStrikeStopDistance(att, role, spec.animSlug)
+        val x1 = (tg.x + if (tg.x > att.x) -stopDist else stopDist).coerceIn(30f, WORLD_W - 30f)
         dash = DashSequence(
             attackerIdx = attackerIdx,
             targetIdx = targetIdx,
@@ -2272,8 +2391,9 @@ class ShinobiBattleEngine(
     }
 
     internal fun stepSimulationForTest(dtSec: Float) {
+        if (cutInPending != null) return
         nowMs += (dtSec * 1000f).roundToInt().toLong()
-        lastNowMs = nowMs
+        lastNowMs = System.nanoTime() / 1_000_000L
         update(dtSec)
     }
 
@@ -2289,6 +2409,24 @@ class ShinobiBattleEngine(
             durationMs = it.durationMs,
         )
     }
+
+    internal fun debugRawActiveEffects(): List<ActiveEffectInstance> = effects.toList()
+    internal fun debugNowMs(): Long = nowMs
+    internal fun debugCutInState(): Triple<Boolean, Boolean, String?> {
+        val p = cutInPending ?: return Triple(false, false, null)
+        val refStr = when (val vr = p.videoRef) {
+            is ResourceRef.BundledAsset -> vr.assetPath
+            is ResourceRef.LocalFile -> vr.filePath
+            is ResourceRef.RemoteUrl -> vr.url
+            null -> null
+        }
+        return Triple(p.active, p.showVideo, refStr)
+    }
+    internal fun debugFighterAnimElapsedMs(idx: Int): Long = max(0L, nowMs - fighters[idx].animStartMs)
+    internal fun debugFighterAnimSlug(idx: Int): String = fighters[idx].animSlug
+    internal fun debugFighterStats(idx: Int): Pair<Float, Int> = fighters[idx].hp to fighters[idx].totalDamage
+    internal fun debugStrikeStopDistance(idx: Int, role: AnimRoleKey, preferredSlug: String? = null): Float =
+        computeStrikeStopDistance(fighters[idx], role, preferredSlug)
 
     internal fun debugBeamPositions(): List<Pair<Float, Float>> = beams.map { it.x to it.y }
 
@@ -2307,7 +2445,7 @@ class ShinobiBattleEngine(
         val tg = d?.let { fighters[it.targetIdx] }
         val owner = fighters[turnIndex]
         val avail = d?.let { availableChasers(it).map { c -> "${c.fighter.index}:${c.chaser.slot}:${c.chaser.requiresStates}" } }
-        return "turnIdx=$turnIndex team=${owner.team} tgHp=${tg?.hp} tgAir=${tg?.air} tgState=${tg?.chaseState} lastCaused=${d?.lastCausedState} avail=$avail"
+        return "turnIdx=$turnIndex team=${owner.team} tgHp=${tg?.hp}/${tg?.maxHp} tgPos=(${tg?.x},${tg?.y}) dmg=${owner.totalDamage} tgAir=${tg?.air} tgState=${tg?.chaseState} lastCaused=${d?.lastCausedState} avail=$avail"
     }
 
     internal fun debugLastTargetHitYCheck(): List<Triple<Float, Float, String>> = particles.map {
