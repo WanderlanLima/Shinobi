@@ -10,7 +10,7 @@ import kotlin.math.min
  * oposto ao puxão. Nada depende de onde o ninja está na tela. Coordenadas em dp.
  */
 object SlingshotAim {
-    /** Fração da largura da tela (a partir da esquerda) em que o toque puxa o estilingue. */
+    /** Fração da largura da tela, a partir da borda da zona, em que o toque puxa o estilingue. */
     const val ZONE_WIDTH_RATIO = 0.5f
 
     /** Movimento mínimo para um toque virar puxão (evita mira por toque acidental). */
@@ -21,7 +21,17 @@ object SlingshotAim {
 
     data class Pull(val angle: Float, val power: Float)
 
-    fun isInZone(x: Float, viewWidth: Float): Boolean = x >= 0f && x <= viewWidth * ZONE_WIDTH_RATIO
+    /**
+     * @param zoneOnRight zona na metade direita. Fica do lado oposto ao alvo: para atirar para a
+     * esquerda se puxa para a direita, e o polegar não cobre o inimigo.
+     */
+    fun isInZone(x: Float, viewWidth: Float, zoneOnRight: Boolean = false): Boolean {
+        if (x < 0f || x > viewWidth) return false
+        return if (zoneOnRight) x >= viewWidth * (1f - ZONE_WIDTH_RATIO) else x <= viewWidth * ZONE_WIDTH_RATIO
+    }
+
+    /** A zona fica à direita quando o alvo está à esquerda do atirador. */
+    fun zoneOnRight(shooterX: Float, targetX: Float?): Boolean = targetX != null && targetX < shooterX
 
     /** Distância de puxão para força total, proporcional à altura da tela. */
     fun maxPullDp(viewHeight: Float): Float = max(80f, min(130f, viewHeight * 0.3f))

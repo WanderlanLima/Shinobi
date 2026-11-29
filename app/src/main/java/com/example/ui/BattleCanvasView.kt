@@ -61,7 +61,7 @@ class BattleCanvasView(
                 prevY = sy
                 anchorX = sx
                 anchorY = sy
-                // Lado esquerdo puxa o estilingue; o resto (ou fora da vez) move a câmera.
+                // A metade oposta ao alvo puxa o estilingue; a outra (ou fora da vez) move a câmera.
                 gestureMode = if (engine.canAim() && engine.isInSlingZone(sx)) {
                     aimToken = engine.aimTurnToken()
                     "sling"

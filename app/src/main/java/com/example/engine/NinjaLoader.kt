@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -29,6 +30,10 @@ class NinjaLoader(
 ) {
     companion object {
         const val TARGET_BATTLE_BODY_H = 82f
+
+        /** Poses de referência para conferir a escala das animações (ver ScaleCalibrator). */
+        private val CONSENSUS_REFERENCE_SLUGS = listOf("run", "charge", "cast", "hurt1")
+
         /** Limite de segurança: texturas até este tamanho cabem na GPU dos aparelhos atuais. */
         const val MAX_SHEET_DIM = 4096
         const val LOW_MEMORY_SHEET_DIM = 2048
@@ -699,6 +704,17 @@ class NinjaLoader(
             listOfNotNull(idle.frames.first(), idle.frames[idle.frames.size / 2])
                 .mapNotNull { readSprite(idle, it) }
         }
+        // Poses simples exportadas na mesma escala do idle: votam quando o idle sozinho não basta
+        val referencePoses by lazy {
+            CONSENSUS_REFERENCE_SLUGS.mapNotNull { slug ->
+                animations.firstOrNull { it.slug.equals(slug, ignoreCase = true) }
+            }.filter { ref ->
+                ref !== idle && ref.frames.isNotEmpty() &&
+                    abs(ref.anchor.worldToPixelScale / idleScale - 1f) < 0.03f
+            }.mapNotNull { ref ->
+                readSprite(ref, ref.frames.first())?.let { ref to it }
+            }
+        }
         for (anim in animations) {
             val declared = anim.anchor.worldToPixelScale / idleScale
             // só animações exportadas reduzidas, com o ponto dos pés informado
@@ -709,8 +725,25 @@ class NinjaLoader(
                 val picks = (listOf(0, 1, 2, count / 2) + (count - 6 until count))
                     .filter { it in 0 until count }.distinct().sorted()
                 val frames = picks.mapNotNull { readSprite(anim, anim.frames[it]) }
-                (ScaleCalibrator.correction(ScaleCalibrator.measure(idleSprites, frames, declared)) ?: 1f)
-                    .also { scaleFixes[key] = it }
+                val idleMatch = ScaleCalibrator.measure(idleSprites, frames, declared)
+                val primary = ScaleCalibrator.correction(idleMatch)
+                // o idle sozinho não foi conclusivo: poses de referência votam
+                val consensus = if (primary == null && ScaleCalibrator.worthConsensus(idleMatch)) {
+                    ScaleCalibrator.consensusCorrection(
+                        listOf(idleMatch) + referencePoses.map { (ref, sprite) ->
+                            ScaleCalibrator.measureAgainst(
+                                ScaleCalibrator.Reference(
+                                    listOf(sprite),
+                                    anim.anchor.worldToPixelScale / max(0.05f, ref.anchor.worldToPixelScale),
+                                ),
+                                frames,
+                            )
+                        },
+                    )
+                } else {
+                    null
+                }
+                (primary ?: consensus ?: 1f).also { scaleFixes[key] = it }
             } catch (_: Exception) {
                 1f
             } catch (_: OutOfMemoryError) {

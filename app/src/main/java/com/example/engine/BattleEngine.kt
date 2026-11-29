@@ -42,6 +42,10 @@ class ShinobiBattleEngine(
         const val WORLD_W = 1800
         const val WORLD_H = 760
         const val GRAVITY = 720f
+        /** Pontos da trajetória prevista na mira (o desenho usa o mesmo passo). */
+        private const val AIM_PATH_POINTS = 34
+        /** Altura no topo do campo coberta pela pílula de turno e vento, em dp. */
+        private const val AIM_TOP_HUD_DP = 34f
         const val FIGHTER_GRAVITY = 940f
         const val MAX_ROUNDS = 50
         const val MAX_ROUNDS_TEAM = 90
@@ -283,6 +287,8 @@ class ShinobiBattleEngine(
     private var camSkyPx = 0f
     private var camZoomBeforeJump: Float? = null
     private var camZoomBeforeAim: Float? = null
+    /** Zoom do enquadramento neste puxão: só diminui, para o quadro não "respirar" com o dedo. */
+    private var aimHeldZoom: Float? = null
 
     private var moveDir = 0
     private var viewWidthDp = 800f
@@ -607,7 +613,13 @@ class ShinobiBattleEngine(
     fun canAim(): Boolean =
         phase == BattlePhase.AIM && !isAiTurn() && cutInPending == null && fighters[turnIndex].lockSec <= 0f
 
-    fun isInSlingZone(sxDp: Float): Boolean = SlingshotAim.isInZone(sxDp, viewWidthDp)
+    fun isInSlingZone(sxDp: Float): Boolean = SlingshotAim.isInZone(sxDp, viewWidthDp, slingZoneOnRight())
+
+    /** A zona do estilingue fica do lado oposto ao inimigo mais próximo do atirador. */
+    fun slingZoneOnRight(): Boolean {
+        val active = fighters.getOrNull(turnIndex) ?: return false
+        return SlingshotAim.zoneOnRight(active.x, nearestEnemy(active)?.x)
+    }
 
     /** Número do turno; um puxão iniciado num turno não pode disparar no seguinte. */
     fun aimTurnToken(): Int = round
@@ -2105,20 +2117,40 @@ class ShinobiBattleEngine(
             }
         }
 
-        // Mirando: afasta a câmera até caberem o atirador e todos os inimigos vivos
+        // Mirando: enquadra atirador, alvo, trajetória e demais inimigos, longe do polegar
         val aiming = phase == BattlePhase.AIM && sling != null
-        if (aiming) {
+        val guide = sling
+        if (aiming && guide != null) {
             val baseZoom = camZoomBeforeAim ?: camZ.also { camZoomBeforeAim = it }
-            val feet = (listOf(active) + fighters.filter { it.team != active.team && it.hp > 0f })
-                .map { it.x to it.y }
-            val frame = AimFraming.fit(feet, viewWidthDp, viewHeightDp, baseZoom, minZ)
+            val path = predictAimPath(active)
+            val enemies = livingEnemies(active)
+            val target = enemies.minByOrNull { e -> distanceToPath(e, path) } ?: nearestEnemy(active)
+            val thumbOnRight = slingZoneOnRight()
+            val frame = AimFraming.fit(
+                shooter = active.x to active.y,
+                target = target?.let { it.x to it.y },
+                others = enemies.filter { it !== target }.map { it.x to it.y },
+                path = path,
+                viewWidthDp = viewWidthDp,
+                viewHeightDp = viewHeightDp,
+                baseZoom = min(baseZoom, aimHeldZoom ?: baseZoom),
+                minZoom = minZ,
+                thumbReserveDp = AimFraming.thumbReserveDp(
+                    guide.anchorX, thumbOnRight, viewWidthDp, SlingshotAim.maxPullDp(viewHeightDp),
+                ),
+                thumbOnRight = thumbOnRight,
+                topReserveDp = AIM_TOP_HUD_DP,
+            )
+            aimHeldZoom = frame.zoom
             camZ += (frame.zoom - camZ) * min(1f, dt * 5f)
             targetCamX = frame.centerX
             targetCamY = frame.centerY
         } else if (phase != BattlePhase.FLY) {
-            // o zoom aberto continua durante o voo; depois volta ao que o jogador usava
+            aimHeldZoom = null
+            // o zoom aberto continua durante o voo; no impacto volta logo ao que o jogador usava,
+            // para golpes, combos e perseguições não aparecerem com o ninja encolhido
             camZoomBeforeAim?.let { previous ->
-                camZ += (previous - camZ) * min(1f, dt * 3.5f)
+                camZ += (previous - camZ) * min(1f, dt * 9f)
                 if (abs(previous - camZ) < 0.01f) {
                     camZ = previous
                     camZoomBeforeAim = null
@@ -2165,6 +2197,37 @@ class ShinobiBattleEngine(
         val halfH = viewHeightDp / 2f / camZ
         camX = camX.coerceIn(halfW, max(halfW, WORLD_W - halfW))
         camY = camY.coerceIn(halfH - camSkyPx, max(halfH - camSkyPx, WORLD_H - halfH))
+    }
+
+    /** Trajetória prevista da mira atual, no mesmo passo do desenho, limitada ao mundo. */
+    private fun predictAimPath(active: FighterEntity): List<Pair<Float, Float>> {
+        val curAim = aim ?: return emptyList()
+        val origin = getLaunchOrigin(active)
+        val speed = 260f + 760f * curAim.power
+        var px = origin.first
+        var py = origin.second
+        var vx = cos(curAim.angle) * speed
+        var vy = sin(curAim.angle) * speed
+        val out = ArrayList<Pair<Float, Float>>(AIM_PATH_POINTS + 1)
+        out += px to py.coerceAtLeast(0f)
+        for (i in 0 until AIM_PATH_POINTS) {
+            for (k in 0 until 3) {
+                vx += wind.accelX / 60f
+                vy += (GRAVITY + wind.accelY) / 60f
+                px += vx / 60f
+                py += vy / 60f
+            }
+            if (px < 0f || px > WORLD_W || py > WORLD_H) break
+            // acima do céu a câmera não sobe; o ponto ainda puxa o quadro até o topo
+            out += px to py.coerceAtLeast(0f)
+        }
+        return out
+    }
+
+    private fun distanceToPath(f: FighterEntity, path: List<Pair<Float, Float>>): Float {
+        if (path.isEmpty()) return abs(f.x - fighters[turnIndex].x)
+        val cy = f.y - f.runtime.bodyHeight * 0.5f
+        return path.minOf { (x, y) -> hypot(x - f.x, y - cy) }
     }
 
     private fun render(canvas: Canvas, cw: Int, ch: Int) {
@@ -2468,6 +2531,77 @@ class ShinobiBattleEngine(
         canvas.restore()
         EffectRenderer.drawScreenEffectsLayer(canvas, effects, nowMs, cw, ch)
         drawSlingGuide(canvas)
+        drawOffscreenEnemyMarkers(canvas)
+        drawSlingZoneHint(canvas)
+    }
+
+    /** Setas na borda da tela apontando para inimigos vivos fora do quadro durante a mira. */
+    private fun drawOffscreenEnemyMarkers(canvas: Canvas) {
+        if (phase != BattlePhase.AIM && phase != BattlePhase.AI) return
+        val active = fighters.getOrNull(turnIndex) ?: return
+        val margin = 18f
+        val left = margin
+        val right = viewWidthDp - margin
+        val top = margin + AIM_TOP_HUD_DP
+        val bottom = viewHeightDp - margin
+        for (e in livingEnemies(active)) {
+            val sx = viewWidthDp / 2f + (e.x - camX) * camZ
+            val sy = viewHeightDp / 2f + (e.y - e.runtime.bodyHeight * 0.5f - camY) * camZ
+            if (sx in left..right && sy in top..bottom) continue
+            val mx = sx.coerceIn(left, right)
+            val my = sy.coerceIn(top, bottom)
+            val angle = atan2(sy - my, sx - mx).takeIf { hypot(sx - mx, sy - my) > 0.5f } ?: 0f
+            val col = if (teamSize > 1 && e.team == 1) Color.parseColor("#FB7185") else Color.parseColor("#F59E0B")
+            canvas.save()
+            canvas.translate(mx * density, my * density)
+            canvas.rotate((angle * 180.0 / PI).toFloat())
+            val tip = 11f * density
+            val back = 7f * density
+            val tri = Path().apply {
+                moveTo(tip, 0f)
+                lineTo(-back, -back)
+                lineTo(-back, back)
+                close()
+            }
+            paint.color = Color.argb(200, 6, 10, 24)
+            canvas.drawCircle(0f, 0f, 14f * density, paint)
+            paint.color = col
+            canvas.drawPath(tri, paint)
+            canvas.restore()
+            if (teamSize > 1) {
+                textPaint.typeface = sansTypeface
+                textPaint.textSize = 10f * density
+                textPaint.color = Color.WHITE
+                val labelY = if (my > viewHeightDp / 2f) my - 18f else my + 26f
+                canvas.drawText(e.runtime.entry.name.split(" ")[0], mx * density, labelY * density, textPaint)
+            }
+        }
+    }
+
+    /** Lembrete discreto de onde puxar, já que o lado muda conforme a posição do alvo. */
+    private fun drawSlingZoneHint(canvas: Canvas) {
+        if (sling != null || !canAim()) return
+        val onRight = slingZoneOnRight()
+        val w = viewWidthDp * density
+        val h = viewHeightDp * density
+        val band = 26f * density
+        val pulse = 0.55f + 0.45f * sin(nowMs / 420f)
+        val edgeX = if (onRight) w else 0f
+        val innerX = if (onRight) w - band else band
+        paint.shader = LinearGradient(
+            edgeX, 0f, innerX, 0f,
+            Color.argb((70 * pulse).roundToInt(), 245, 158, 11), Color.TRANSPARENT,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(min(edgeX, innerX), 0f, max(edgeX, innerX), h, paint)
+        paint.shader = null
+        textPaint.typeface = sansTypeface
+        textPaint.textSize = 11f * density
+        textPaint.color = Color.WHITE
+        textPaint.alpha = (150 * pulse).roundToInt() + 60
+        val labelX = if (onRight) w * 0.75f else w * 0.25f
+        canvas.drawText(if (onRight) "PUXE AQUI ▸" else "◂ PUXE AQUI", labelX, h - 14f * density, textPaint)
+        textPaint.alpha = 255
     }
 
     /** Arco em volta do ninja ativo: mostra ângulo (ponteiro) e força (preenchimento). */
@@ -2901,6 +3035,7 @@ class ShinobiBattleEngine(
                 fighters = fighters.map(::toFighterHud),
                 winnerTeam = winnerTeam,
                 moveRemainingRatio = max(0f, 1f - active.moveUsed / max(1f, moveCap)),
+                slingZoneOnRight = slingZoneOnRight(),
             )
         )
     }

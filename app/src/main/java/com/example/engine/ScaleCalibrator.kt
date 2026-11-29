@@ -134,6 +134,54 @@ object ScaleCalibrator {
         ?.takeIf { !it.atSearchLimit && it.score >= MIN_SCORE && it.ratio < MAX_RATIO_TO_FIX }
         ?.ratio
 
+    /* ---------- Consenso entre poses de referência ---------- */
+
+    /** Semelhança mínima de cada referência no voto por consenso. */
+    const val CONSENSUS_MIN_SCORE = 0.40f
+    /** Quantas referências precisam concordar. */
+    const val CONSENSUS_MIN_VOTES = 3
+    /** Diferença máxima entre a menor e a maior medida aceita. */
+    const val CONSENSUS_MAX_SPREAD = 0.12f
+
+    /**
+     * Quadros de uma pose de referência (idle, corrida, carga...) já na escala do idle.
+     * @param declared tamanho do pixel da animação conferida em relação ao desta referência
+     */
+    class Reference(val sprites: List<Sprite>, val declared: Float)
+
+    /**
+     * Mede a animação contra uma referência, devolvendo a correspondência mesmo quando a
+     * semelhança é baixa, para entrar no voto por consenso.
+     */
+    fun measureAgainst(reference: Reference, frames: List<Sprite>): Match? =
+        measure(reference.sprites, frames, reference.declared)
+
+    /**
+     * O voto por consenso só vale a pena (cada referência custa uma busca) quando o idle,
+     * mesmo sem semelhança suficiente, já aponta um ninja menor.
+     */
+    fun worthConsensus(idleMatch: Match?): Boolean = idleMatch != null && idleMatch.ratio < MAX_RATIO_TO_FIX
+
+    /**
+     * Quando nenhuma pose sozinha é parecida o bastante (golpes com pose muito diferente do idle,
+     * como a perseguição), várias poses medindo o mesmo tamanho ainda dão uma resposta confiável.
+     * @return fator a aplicar, ou null quando não há concordância clara de que o ninja encolheu
+     */
+    fun consensusCorrection(matches: List<Match?>): Float? {
+        val votes = matches.filterNotNull()
+            .filter { !it.atSearchLimit && it.score >= CONSENSUS_MIN_SCORE }
+            .map { it.ratio }
+            .sorted()
+        if (votes.size < CONSENSUS_MIN_VOTES) return null
+        if (votes.last() - votes.first() > CONSENSUS_MAX_SPREAD) return null
+        val median = if (votes.size % 2 == 1) {
+            votes[votes.size / 2]
+        } else {
+            (votes[votes.size / 2 - 1] + votes[votes.size / 2]) / 2f
+        }
+        return median.takeIf { it < MAX_RATIO_TO_FIX }
+    }
+
     /** Modelo já centrado na média, para a correlação normalizada. */
     private class Prepared(val width: Int, val height: Int, val centered: FloatArray, val energy: Float) {
 

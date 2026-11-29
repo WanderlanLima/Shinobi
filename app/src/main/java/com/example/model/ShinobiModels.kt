@@ -591,6 +591,8 @@ data class BattleUiSnapshot(
     val fighters: List<FighterHudState>,
     val winnerTeam: Int?, // -1 draw, 0 or 1 winner
     val moveRemainingRatio: Float,
+    /** Zona do estilingue na metade direita da tela (alvo à esquerda do atirador). */
+    val slingZoneOnRight: Boolean = false,
 )
 
 data class ImportReportItem(

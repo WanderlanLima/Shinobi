@@ -488,7 +488,11 @@ fun BattleScreen(
                             Text(
                                 text = when {
                                     ui.phase == BattlePhase.AIM && canPlayerAct ->
-                                        "Puxe no lado esquerdo para mirar e solte · Arraste o lado direito para ver o mapa · Pinça para zoom"
+                                        if (ui.slingZoneOnRight) {
+                                            "Puxe no lado direito para mirar e solte · Arraste o lado esquerdo para ver o mapa · Pinça para zoom"
+                                        } else {
+                                            "Puxe no lado esquerdo para mirar e solte · Arraste o lado direito para ver o mapa · Pinça para zoom"
+                                        }
                                     ui.phase == BattlePhase.AI -> "Turno do oponente em andamento..."
                                     else -> "Técnica em execução..."
                                 },
