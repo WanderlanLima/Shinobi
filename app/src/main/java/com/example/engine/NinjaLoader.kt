@@ -1,5 +1,6 @@
 package com.example.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -28,7 +29,24 @@ class NinjaLoader(
 ) {
     companion object {
         const val TARGET_BATTLE_BODY_H = 82f
-        const val MAX_SHEET_DIM = 2048
+        /** Limite de segurança: texturas até este tamanho cabem na GPU dos aparelhos atuais. */
+        const val MAX_SHEET_DIM = 4096
+        const val LOW_MEMORY_SHEET_DIM = 2048
+        /** O Canvas do Android recusa desenhar bitmaps perto de 100 MB. */
+        private const val MAX_BITMAP_BYTES = 90L * 1024 * 1024
+        private const val FULL_QUALITY_MIN_RAM = 3_500_000_000L
+    }
+
+    /** Resolução dos spritesheets: inteira, exceto em aparelhos com pouca memória. */
+    private val sheetMaxDim: Int by lazy {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return@lazy MAX_SHEET_DIM
+        val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        if (am.isLowRamDevice || info.totalMem in 1 until FULL_QUALITY_MIN_RAM) {
+            LOW_MEMORY_SHEET_DIM
+        } else {
+            MAX_SHEET_DIM
+        }
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -90,7 +108,15 @@ class NinjaLoader(
         return decodeSampledBitmap(ref, maxDim)?.bitmap
     }
 
-    fun decodeSampledBitmap(ref: ResourceRef, maxDim: Int = MAX_SHEET_DIM): LoadedBitmapPage? {
+    /**
+     * @param effectTexture textura de partículas: detecta alfa pré-multiplicado, que o Android
+     * interpretaria como alfa comum e desenharia com bordas e fumaças enegrecidas.
+     */
+    fun decodeSampledBitmap(
+        ref: ResourceRef,
+        maxDim: Int = sheetMaxDim,
+        effectTexture: Boolean = false,
+    ): LoadedBitmapPage? {
         return try {
             fun openStream(): InputStream? = when (ref) {
                 is ResourceRef.BundledAsset -> context.assets.open(ref.assetPath)
@@ -135,19 +161,55 @@ class NinjaLoader(
             if (natW <= 0 || natH <= 0) return null
 
             var inSample = 1
-            while ((natW / inSample) > maxDim || (natH / inSample) > maxDim) {
+            while ((natW / inSample) > maxDim || (natH / inSample) > maxDim ||
+                4L * (natW / inSample) * (natH / inSample) > MAX_BITMAP_BYTES
+            ) {
                 inSample *= 2
             }
 
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = inSample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+            fun decode(sample: Int, premultiplied: Boolean): Bitmap? {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inPremultiplied = premultiplied
+                }
+                return stream()?.use { BitmapFactory.decodeStream(it, null, opts) }
             }
-            val bmp = stream()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+
+            fun decodeAt(sample: Int): Bitmap? {
+                if (!effectTexture) return decode(sample, true)
+                val raw = decode(sample, false) ?: return null
+                if (isPremultipliedTexture(raw)) {
+                    // só muda a interpretação: os pixels gravados permanecem intactos
+                    raw.isPremultiplied = true
+                    return raw
+                }
+                raw.recycle()
+                return decode(sample, true)
+            }
+
+            val bmp = try {
+                decodeAt(inSample)
+            } catch (_: OutOfMemoryError) {
+                // sem memória para esta resolução: carrega pela metade em vez de fechar o jogo
+                decodeAt(inSample * 2)
+            } ?: return null
             LoadedBitmapPage(bitmap = bmp, naturalWidth = natW, naturalHeight = natH)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun isPremultipliedTexture(raw: Bitmap): Boolean {
+        val probe = SpineAtlas.AlphaProbe()
+        val row = IntArray(raw.width)
+        var y = 0
+        while (y < raw.height) {
+            raw.getPixels(row, 0, raw.width, 0, y, raw.width, 1)
+            probe.add(row)
+            y += 4
+        }
+        return probe.isPremultiplied
     }
 
     fun parseManifest(json: JSONObject): GameCharacterManifest {
@@ -782,7 +844,7 @@ class NinjaLoader(
                     fps = max(1, info.optInt("fps", 24)),
                     durationMs = info.optInt("durationMs", 0).takeIf { it > 0 },
                 )
-                decodeSampledBitmap(ResourceRef.BundledAsset(imgRel), MAX_SHEET_DIM)?.let {
+                decodeSampledBitmap(ResourceRef.BundledAsset(imgRel))?.let {
                     bitmapsToRecycle.add(it.bitmap)
                     anim.pages = listOf(it)
                 }
@@ -805,7 +867,7 @@ class NinjaLoader(
                 val spData = parseRawSpineAtlasAndJson(spJson, "")?.first
                 if (spData != null) {
                     val pages = pageFiles.mapNotNull { pf ->
-                        decodeSampledBitmap(ResourceRef.BundledAsset(joinPath(baseDir, pf)), MAX_SHEET_DIM)?.also {
+                        decodeSampledBitmap(ResourceRef.BundledAsset(joinPath(baseDir, pf)), effectTexture = true)?.also {
                             bitmapsToRecycle.add(it.bitmap)
                         }
                     }
@@ -935,7 +997,7 @@ class NinjaLoader(
             val baseDir = if (animDef.jsonFile.contains('/')) animDef.jsonFile.substringBeforeLast('/') else ""
             val compiled = SpriteAnimator.parseSpritesheetJson(animJson, animDef.slug, baseDir, animDef.imageFiles, 1f)
             val pages = compiled.pageFiles.mapNotNull { pageRel ->
-                decodeSampledBitmap(makeRef(charBase, pageRel, isRemote, false), MAX_SHEET_DIM)?.also {
+                decodeSampledBitmap(makeRef(charBase, pageRel, isRemote, false))?.also {
                     bitmapsToRecycle.add(it.bitmap)
                 }
             }
@@ -951,7 +1013,7 @@ class NinjaLoader(
             val baseDir = if (effDef.jsonFile.contains('/')) effDef.jsonFile.substringBeforeLast('/') else ""
             val compiled = SpriteAnimator.parseSpritesheetJson(effJson, effDef.animSlug, baseDir, effDef.imageFiles, 1f)
             val pages = compiled.pageFiles.mapNotNull { pageRel ->
-                decodeSampledBitmap(makeRef(charBase, pageRel, isRemote, false), MAX_SHEET_DIM)?.also {
+                decodeSampledBitmap(makeRef(charBase, pageRel, isRemote, false))?.also {
                     bitmapsToRecycle.add(it.bitmap)
                 }
             }
@@ -970,11 +1032,12 @@ class NinjaLoader(
             val imgByName = spDef.imageFiles.associateBy { it.substringAfterLast('/').lowercase() }
             val pages = parsed.second.mapNotNull { pageName ->
                 val matchedRel = imgByName[pageName.substringAfterLast('/').lowercase()] ?: return@mapNotNull null
-                decodeSampledBitmap(makeRef(charBase, matchedRel, isRemote, false), MAX_SHEET_DIM)?.also {
+                decodeSampledBitmap(makeRef(charBase, matchedRel, isRemote, false), effectTexture = true)?.also {
                     bitmapsToRecycle.add(it.bitmap)
                 }
             }
-            if (pages.isEmpty()) continue
+            // página faltando deslocaria os índices e recortaria da textura errada
+            if (pages.isEmpty() || pages.size != parsed.second.size) continue
             parsed.first.pages = pages
             legacySpineEffects[spDef.spineId] = parsed.first
             legacySpineEffects[spDef.spineId.lowercase()] = parsed.first
@@ -1056,7 +1119,7 @@ class NinjaLoader(
             val compiled = SpriteAnimator.parseSpritesheetJson(json, animDef.slug, baseDir, animDef.imageFiles, 1f)
             val pages = compiled.pageFiles.mapNotNull { pageRel ->
                 resolveLocal(pageRel)?.let { f ->
-                    decodeSampledBitmap(ResourceRef.LocalFile(f.absolutePath), MAX_SHEET_DIM)?.also {
+                    decodeSampledBitmap(ResourceRef.LocalFile(f.absolutePath))?.also {
                         bitmapsToRecycle.add(it.bitmap)
                     }
                 }
@@ -1077,7 +1140,7 @@ class NinjaLoader(
             val compiled = SpriteAnimator.parseSpritesheetJson(json, effDef.animSlug, baseDir, effDef.imageFiles, 1f)
             val pages = compiled.pageFiles.mapNotNull { pageRel ->
                 resolveLocal(pageRel)?.let { f ->
-                    decodeSampledBitmap(ResourceRef.LocalFile(f.absolutePath), MAX_SHEET_DIM)?.also {
+                    decodeSampledBitmap(ResourceRef.LocalFile(f.absolutePath))?.also {
                         bitmapsToRecycle.add(it.bitmap)
                     }
                 }
@@ -1098,12 +1161,13 @@ class NinjaLoader(
             val pages = parsed.second.mapNotNull { pageName ->
                 val rel = imgByName[pageName.substringAfterLast('/').lowercase()] ?: return@mapNotNull null
                 resolveLocal(rel)?.let { f ->
-                    decodeSampledBitmap(ResourceRef.LocalFile(f.absolutePath), MAX_SHEET_DIM)?.also {
+                    decodeSampledBitmap(ResourceRef.LocalFile(f.absolutePath), effectTexture = true)?.also {
                         bitmapsToRecycle.add(it.bitmap)
                     }
                 }
             }
-            if (pages.isEmpty()) continue
+            // página faltando deslocaria os índices e recortaria da textura errada
+            if (pages.isEmpty() || pages.size != parsed.second.size) continue
             parsed.first.pages = pages
             legacySpineEffects[spDef.spineId] = parsed.first
             legacySpineEffects[spDef.spineId.lowercase()] = parsed.first
@@ -1187,7 +1251,7 @@ class NinjaLoader(
                 val files = folder.listFiles().orEmpty()
                 val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") } ?: return@forEach
                 val jsonFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.json") }
-                val page = decodeSampledBitmap(ResourceRef.LocalFile(sheetFile.absolutePath), MAX_SHEET_DIM) ?: return@forEach
+                val page = decodeSampledBitmap(ResourceRef.LocalFile(sheetFile.absolutePath)) ?: return@forEach
                 bitmapsToRecycle.add(page.bitmap)
 
                 var compiled: CompiledAnimation? = null
@@ -1245,7 +1309,7 @@ class NinjaLoader(
                     val animName = sj.name.removeSuffix("_spritesheet.json")
                     val png = File(spFolder, "${animName}_spritesheet.png")
                     if (!png.exists()) continue
-                    val page = decodeSampledBitmap(ResourceRef.LocalFile(png.absolutePath), MAX_SHEET_DIM) ?: continue
+                    val page = decodeSampledBitmap(ResourceRef.LocalFile(png.absolutePath)) ?: continue
                     bitmapsToRecycle.add(page.bitmap)
                     try {
                         val compiled = SpriteAnimator.parseSpritesheetJson(
@@ -1274,11 +1338,11 @@ class NinjaLoader(
                             }.associateBy { it.name.lowercase() }
                             val pages = parsed.second.mapNotNull { pageName ->
                                 val matched = imgByName[pageName.substringAfterLast('/').lowercase()] ?: return@mapNotNull null
-                                decodeSampledBitmap(ResourceRef.LocalFile(matched.absolutePath), MAX_SHEET_DIM)?.also {
+                                decodeSampledBitmap(ResourceRef.LocalFile(matched.absolutePath), effectTexture = true)?.also {
                                     bitmapsToRecycle.add(it.bitmap)
                                 }
                             }
-                            if (pages.isNotEmpty()) {
+                            if (pages.isNotEmpty() && pages.size == parsed.second.size) {
                                 parsed.first.pages = pages
                                 legacySpineEffects[spineId] = parsed.first
                                 legacySpineEffects[spineId.lowercase()] = parsed.first
@@ -1346,72 +1410,8 @@ class NinjaLoader(
         atlasText: String,
     ): Pair<LegacySpineData, List<String>>? {
         val animsJson = spineJson.optJSONObject("animations") ?: return null
-        val lines = atlasText.split(Regex("\\r?\\n"))
-        val pageNames = mutableListOf<String>()
-        val rg = LinkedHashMap<String, SpineRegionDef>()
-        var pageIdx = -1
-        var currentRegion: String? = null
-        var curX = 0; var curY = 0; var curW = 0; var curH = 0
-        var curOw = 0; var curOh = 0; var curOx = 0; var curOy = 0
-        var curRotate = false
-
-        fun flushRegion() {
-            val reg = currentRegion
-            if (reg != null && pageIdx >= 0 && curW > 0 && curH > 0) {
-                rg[reg] = SpineRegionDef(
-                    p = pageIdx,
-                    x = curX,
-                    y = curY,
-                    w = curW,
-                    h = curH,
-                    ow = if (curOw > 0) curOw else curW,
-                    oh = if (curOh > 0) curOh else curH,
-                    ox = curOx,
-                    oy = curOy,
-                    rotate = curRotate,
-                )
-            }
-            currentRegion = null
-            curX = 0; curY = 0; curW = 0; curH = 0
-            curOw = 0; curOh = 0; curOx = 0; curOy = 0; curRotate = false
-        }
-
-        for (i in lines.indices) {
-            val raw = lines[i]
-            val trimmed = raw.trim()
-            if (trimmed.isEmpty()) {
-                flushRegion()
-                continue
-            }
-            if (!raw.startsWith(" ") && !raw.startsWith("\t")) {
-                val next = lines.getOrNull(i + 1)?.trim()?.lowercase().orEmpty()
-                if (next.startsWith("size:") || next.startsWith("format:") || next.startsWith("filter:") ||
-                    Regex("\\.(png|webp)$", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
-                ) {
-                    flushRegion()
-                    pageIdx = pageNames.size
-                    pageNames.add(trimmed)
-                } else {
-                    flushRegion()
-                    currentRegion = trimmed
-                }
-            } else if (currentRegion != null) {
-                val colon = trimmed.indexOf(':')
-                if (colon > 0) {
-                    val k = trimmed.substring(0, colon).trim().lowercase()
-                    val v = trimmed.substring(colon + 1).trim()
-                    val nums = v.split(',').mapNotNull { it.trim().toIntOrNull() }
-                    when (k) {
-                        "rotate" -> curRotate = (v == "true" || v == "90")
-                        "xy" -> if (nums.size >= 2) { curX = nums[0]; curY = nums[1] }
-                        "size" -> if (nums.size >= 2) { curW = nums[0]; curH = nums[1] }
-                        "orig" -> if (nums.size >= 2) { curOw = nums[0]; curOh = nums[1] }
-                        "offset" -> if (nums.size >= 2) { curOx = nums[0]; curOy = nums[1] }
-                    }
-                }
-            }
-        }
-        flushRegion()
+        val (pageNames, atlasRegions) = SpineAtlas.parse(atlasText)
+        val rg = LinkedHashMap(atlasRegions)
 
         val bonesArr = spineJson.optJSONArray("bones")
         val bones = mutableListOf<SpineBoneDef>()

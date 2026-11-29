@@ -100,6 +100,10 @@ class ExampleRobolectricTest {
             allRuntimes.forEach { rt ->
                 assertTrue("${rt.entry.name} animations missing", rt.animations.size >= 18)
                 assertTrue("${rt.entry.name} spine effects missing", rt.legacySpineEffects.isNotEmpty() || rt.effects.isNotEmpty())
+                // cada recorte de partícula precisa apontar para uma textura carregada
+                rt.legacySpineEffects.forEach { (id, sp) ->
+                    assertTrue("$id has regions without a texture page", sp.rg.values.all { it.p in sp.pages.indices })
+                }
                 assertTrue("${rt.entry.name} preview face missing", rt.entry.previewFaceRef != null)
                 assertTrue("${rt.entry.name} preview art missing", rt.entry.previewArtRef != null)
                 assertTrue("${rt.entry.name} preview ico missing", rt.entry.previewIcoRef != null)

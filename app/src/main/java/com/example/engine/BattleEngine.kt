@@ -248,7 +248,7 @@ class ShinobiBattleEngine(
     private var phase = BattlePhase.AIM
     private var round = 0
     private var timerSec = TURN_TIME_SEC
-    private var wind = 0f
+    private var wind = Wind.CALM
     private var afterTimer = 0f
     private var winnerTeam: Int? = null
     private var aim: AimState? = null
@@ -1100,7 +1100,7 @@ class ShinobiBattleEngine(
     private fun startTurn(first: Boolean = false) {
         advanceTurn(first)
         round++
-        wind = ((Random.nextFloat() * 2f - 1f) * 80f).roundToInt() / 10f
+        wind = Wind.random()
         timerSec = TURN_TIME_SEC
         camFree = false
         aim = null
@@ -1212,8 +1212,8 @@ class ShinobiBattleEngine(
             var vy = sin(angle) * speed
             var minDist = 1e9f
             for (step in 0 until 360) {
-                vx += (wind * 14f) / 60f
-                vy += GRAVITY / 60f
+                vx += wind.accelX / 60f
+                vy += (GRAVITY + wind.accelY) / 60f
                 x += vx / 60f
                 y += vy / 60f
                 minDist = min(minDist, hypot(x - tx, y - ty))
@@ -2002,8 +2002,8 @@ class ShinobiBattleEngine(
             for (s in 0 until subSteps) {
                 if (phase != BattlePhase.FLY || projectile == null) break
                 val sdt = dt / subSteps
-                pr.vx += wind * 14f * sdt
-                pr.vy += GRAVITY * sdt
+                pr.vx += wind.accelX * sdt
+                pr.vy += (GRAVITY + wind.accelY) * sdt
                 pr.x += pr.vx * sdt
                 pr.y += pr.vy * sdt
                 pr.trail.add(pr.x to pr.y)
@@ -2320,8 +2320,8 @@ class ShinobiBattleEngine(
 
             for (i in 0 until 34) {
                 for (k in 0 until 3) {
-                    vx += (wind * 14f) / 60f
-                    vy += GRAVITY / 60f
+                    vx += wind.accelX / 60f
+                    vy += (GRAVITY + wind.accelY) / 60f
                     px += vx / 60f
                     py += vy / 60f
                 }
@@ -2843,7 +2843,8 @@ class ShinobiBattleEngine(
                 round = round,
                 maxRounds = getMaxRounds(),
                 timerSec = max(0, ceil(timerSec.toDouble()).toInt()),
-                wind = wind,
+                windStrength = wind.strength,
+                windAngleDeg = wind.angleDeg,
                 hits = hits,
                 hitsKey = hitsKey,
                 hitsVisible = hitsTimer > 0f && hits > 0,

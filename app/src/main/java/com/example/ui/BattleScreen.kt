@@ -24,7 +24,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.geometry.Offset as ComposeOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -80,9 +80,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.engine.CombatParser
 import com.example.engine.ShinobiBattleEngine
+import com.example.engine.Wind
 import com.example.model.*
 import com.example.ui.theme.*
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -272,7 +272,7 @@ fun BattleScreen(
                                     color = ShinobiTextSecondary,
                                     maxLines = 1,
                                 )
-                                WindKunaiIndicator(wind = ui.wind)
+                                WindKunaiIndicator(strength = ui.windStrength, angleDeg = ui.windAngleDeg)
                             }
                         }
                     }
@@ -1459,10 +1459,9 @@ private fun CutInVideoPlayer(
     )
 }
 
-/** Vento no topo: a kunai aponta para onde ele sopra e cresce com a intensidade. */
+/** Vento no topo: a kunai gira para a direção em que ele sopra e cresce com a intensidade. */
 @Composable
-private fun WindKunaiIndicator(wind: Float) {
-    val strength = abs(wind)
+private fun WindKunaiIndicator(strength: Float, angleDeg: Int) {
     val calm = strength < 0.2f
     val label = if (calm) "Vento calmo" else "Vento ${String.format("%.1f", strength)}"
     Row(
@@ -1470,33 +1469,41 @@ private fun WindKunaiIndicator(wind: Float) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Canvas(modifier = Modifier.size(width = 34.dp, height = 12.dp)) {
-            // 8 é a intensidade máxima sorteada pelo motor
-            val length = size.width * (0.55f + 0.45f * (strength / 8f).coerceIn(0f, 1f))
-            val left = (size.width - length) / 2f
-            val midY = size.height / 2f
+        Canvas(modifier = Modifier.size(28.dp)) {
             val color = if (calm) ShinobiTextMuted else ShinobiAmber
-            scale(scaleX = if (wind < 0f) -1f else 1f, scaleY = 1f) {
+            val mid = size.height / 2f
+            // mostrador circular, como no GunBound
+            drawCircle(
+                color = ShinobiTextMuted.copy(alpha = 0.55f),
+                radius = size.minDimension / 2f - 0.5.dp.toPx(),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            val share = (strength / Wind.MAX_STRENGTH).coerceIn(0f, 1f)
+            val length = size.width * (0.55f + 0.3f * share)
+            val left = (size.width - length) / 2f
+            val half = size.height * 0.17f
+            // 0° aponta para a direita e o ângulo cresce no sentido horário, igual à física
+            rotate(degrees = angleDeg.toFloat()) {
                 // argola
                 drawCircle(
                     color = color,
-                    radius = size.height * 0.2f,
-                    center = ComposeOffset(left + size.height * 0.22f, midY),
+                    radius = half * 0.5f,
+                    center = ComposeOffset(left + half * 0.5f, mid),
                     style = Stroke(width = 1.5.dp.toPx()),
                 )
                 // cabo
                 drawLine(
                     color = color,
-                    start = ComposeOffset(left + size.height * 0.42f, midY),
-                    end = ComposeOffset(left + length * 0.52f, midY),
+                    start = ComposeOffset(left + half, mid),
+                    end = ComposeOffset(left + length * 0.52f, mid),
                     strokeWidth = 2.5.dp.toPx(),
                 )
                 // lâmina
                 val blade = Path().apply {
-                    moveTo(left + length, midY)
-                    lineTo(left + length * 0.66f, 0f)
-                    lineTo(left + length * 0.5f, midY)
-                    lineTo(left + length * 0.66f, size.height)
+                    moveTo(left + length, mid)
+                    lineTo(left + length * 0.62f, mid - half)
+                    lineTo(left + length * 0.48f, mid)
+                    lineTo(left + length * 0.62f, mid + half)
                     close()
                 }
                 drawPath(blade, color)

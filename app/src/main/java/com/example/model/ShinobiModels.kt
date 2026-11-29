@@ -572,7 +572,9 @@ data class BattleUiSnapshot(
     val round: Int,
     val maxRounds: Int,
     val timerSec: Int,
-    val wind: Float,
+    val windStrength: Float,
+    /** 0° direita, 90° baixo, 180° esquerda, 270° cima. */
+    val windAngleDeg: Int,
     val hits: Int,
     val hitsKey: Int,
     val hitsVisible: Boolean,

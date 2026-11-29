@@ -1,5 +1,6 @@
 package com.example.engine
 
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LightingColorFilter
@@ -9,6 +10,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import com.example.model.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -55,7 +57,6 @@ object EffectRenderer {
 
     private val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-    private val mulMode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     private val screenMode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
     private val srcRectTmp = Rect()
     private val dstRectTmp = RectF()
@@ -473,12 +474,16 @@ object EffectRenderer {
         } else {
             null
         }
+        // PorterDuff.Mode.MULTIPLY apaga o fundo nas áreas transparentes do recorte (vira um
+        // retângulo preto). O multiply correto só existe como BlendMode, a partir do Android 10;
+        // antes disso o recorte é desenhado normalmente.
+        val multiply = blend == "multiply" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         spinePaint.xfermode = when (blend) {
             "additive" -> addMode
-            "multiply" -> mulMode
             "screen" -> screenMode
             else -> null
         }
+        if (multiply) spinePaint.blendMode = BlendMode.MULTIPLY
 
         if (rg.rotate) {
             canvas.save()
@@ -493,6 +498,7 @@ object EffectRenderer {
         }
 
         spinePaint.colorFilter = null
+        if (multiply) spinePaint.blendMode = null
         spinePaint.xfermode = null
         spinePaint.alpha = 255
     }
