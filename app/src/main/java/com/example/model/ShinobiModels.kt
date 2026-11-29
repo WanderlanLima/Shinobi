@@ -244,7 +244,6 @@ data class RawSkillEntry(
     val causesChaseStates: List<String> = emptyList(),
     val chaseTriggers: List<String> = emptyList(),
     val appliedEffects: List<String> = emptyList(),
-    val iconFile: String? = null,
 )
 
 data class RawChaseComboLink(
@@ -284,7 +283,6 @@ data class ChaseSkillSpec(
     val causesState: ChaseState,
     val statusEffects: List<StatusEffectSpec>,
     val animSlug: String? = null,
-    val iconFile: String? = null,
 )
 
 data class ActionSkillSpec(
@@ -297,14 +295,12 @@ data class ActionSkillSpec(
     val damageMultiplier: Float,
     val chakraCost: Int,
     val animSlug: String? = null,
-    val iconFile: String? = null,
 )
 
 data class SkillDisplayItem(
     val slotLabel: String,
     val name: String,
     val desc: String? = null,
-    val iconFile: String? = null,
 )
 
 data class ChaseDisplayItem(
@@ -369,8 +365,6 @@ data class NinjaRosterEntry(
     val previewFaceRef: ResourceRef? = null,
     val previewArtRef: ResourceRef? = null,
     val previewIcoRef: ResourceRef? = null,
-    /** Ícone de cada técnica, pelas chaves de SkillIconResolver. */
-    val skillIconRefs: Map<String, ResourceRef> = emptyMap(),
     val previewIdleSheetRef: ResourceRef? = null,
     val previewIdleMeta: IdlePreviewMeta? = null,
     val basePathOrUrl: String? = null,
@@ -532,7 +526,6 @@ data class FighterHudState(
     val faceRef: ResourceRef? = null,
     val artRef: ResourceRef? = null,
     val icoRef: ResourceRef? = null,
-    val skillIcoRef: ResourceRef? = null,
     val nature: NatureKey,
     val natureLabel: String,
     val roleLabel: String,

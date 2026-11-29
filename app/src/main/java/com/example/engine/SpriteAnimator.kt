@@ -466,12 +466,9 @@ object SpriteAnimator {
                     }
                 }
                 val footCenterX = if (footCount > 0) footSumX / footCount else (minX + maxX) / 2f
-                // quadros recortados: volta para as coordenadas da célula inteira
-                val offsetX = if (frame.rotated) 0 else frame.spriteSourceSize.x
-                val offsetY = if (frame.rotated) 0 else frame.spriteSourceSize.y
                 return FrameOpaqueScan(
-                    footCenterX = footCenterX / scaleX + offsetX,
-                    maxY = (maxY + 1) / scaleY + offsetY,
+                    footCenterX = footCenterX / scaleX,
+                    maxY = (maxY + 1) / scaleY,
                     visH = (maxY - minY + 1) / scaleY,
                     visW = (maxX - minX + 1) / scaleX,
                 )

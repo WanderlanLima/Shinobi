@@ -517,7 +517,6 @@ fun BattleScreen(
                                         ready = skillReady && canPlayerAct,
                                         skillCost = skillCost,
                                         isWideDock = isWideDock,
-                                        viewModel = viewModel,
                                         onClick = { engine.selectAction(ActionChoice.SKILL) },
                                     )
                                 }
@@ -851,10 +850,8 @@ private fun SkillButton(
     ready: Boolean,
     skillCost: Int,
     isWideDock: Boolean,
-    viewModel: ShinobiViewModel,
     onClick: () -> Unit,
 ) {
-    val skillIcon = rememberResourceBitmap(fighter.skillIcoRef, viewModel, maxDim = 128)
     val bgColor = when {
         armed -> ShinobiSky.copy(alpha = 0.28f)
         ready -> Color(0xFF0F1834)
@@ -889,24 +886,12 @@ private fun SkillButton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // ícone da própria técnica; o genérico só aparece se o pacote não trouxer um
-                if (fighter.skillIcoRef != null && skillIcon != null) {
-                    Image(
-                        bitmap = skillIcon,
-                        contentDescription = fighter.combat.skill.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(5.dp)),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = "Jutsu",
-                        tint = if (armed || ready) ShinobiSky else ShinobiTextMuted,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "Jutsu",
+                    tint = if (armed || ready) ShinobiSky else ShinobiTextMuted,
+                    modifier = Modifier.size(12.dp),
+                )
                 Text(
                     text = "Jutsu",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
@@ -990,25 +975,41 @@ private fun OgiActionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                // ícone da própria técnica; sem ícone no pacote, mostra a arte do ninja
-                val ultIcon = if (fighter.icoRef != null) icoBmp else null
-                val cardImage = ultIcon ?: artBmp
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(42.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(ShinobiBgDeep)
-                        .border(1.dp, ShinobiAmber.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
+                        .width(42.dp),
                 ) {
-                    if (cardImage != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ShinobiBgDeep)
+                            .border(1.dp, ShinobiAmber.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
+                    ) {
+                        if (artBmp != null) {
+                            Image(
+                                bitmap = artBmp,
+                                contentDescription = fighter.name,
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
+                                colorFilter = if (armed || ready) null else grayFilter,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    if (icoBmp != null) {
                         Image(
-                            bitmap = cardImage,
+                            bitmap = icoBmp,
                             contentDescription = fighter.combat.ultimate.name,
-                            contentScale = if (ultIcon != null) ContentScale.Fit else ContentScale.Crop,
-                            alignment = if (ultIcon != null) Alignment.Center else Alignment.TopCenter,
-                            colorFilter = if (armed || ready) null else grayFilter,
-                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 2.dp, y = 2.dp)
+                                .clip(CircleShape)
+                                .background(ShinobiSurface)
+                                .border(1.dp, ShinobiAmberLight, CircleShape),
                         )
                     }
                 }
