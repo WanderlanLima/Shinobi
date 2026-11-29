@@ -118,7 +118,7 @@ fun ImportModal(
                                 color = ShinobiAmberLight,
                             )
                             Text(
-                                text = "Formato shinobi-phaser-v1 (ZIP único ou múltiplos até 20 MB), pasta exportada ou legado *_completo.zip (.001/.002)",
+                                text = "Formato shinobi-phaser-v1 (ZIP único ou múltiplos até 20 MB), pasta (exportada ou com vários .zip) ou legado *_completo.zip (.001/.002)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                                 color = ShinobiTextMuted,
                             )

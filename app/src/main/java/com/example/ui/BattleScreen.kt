@@ -21,6 +21,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.geometry.Offset as ComposeOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -153,16 +158,6 @@ fun BattleScreen(
         activeFighter.statuses.seal == 0
     val skillArmed = activeFighter?.armedAction == ActionChoice.SKILL
 
-    val windDisplay = remember(ui?.wind) {
-        val w = ui?.wind ?: 0f
-        if (abs(w) < 0.2f) {
-            "Vento calmo"
-        } else {
-            val arrows = (if (w > 0f) "▶" else "◀").repeat(min(5, ceil(abs(w) / 2f).toInt()))
-            "Vento $arrows ${String.format("%.1f", abs(w))}"
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -266,13 +261,19 @@ fun BattleScreen(
                             color = ShinobiSurface,
                         ) {
                             val activeName = ui.fighters.getOrNull(ui.turnIndex)?.name?.split(" ")?.first().orEmpty()
-                            Text(
-                                text = "$activeName · ${ui.timerSec}s · $windDisplay",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = ShinobiTextSecondary,
-                                maxLines = 1,
+                            Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "$activeName · ${ui.timerSec}s",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = ShinobiTextSecondary,
+                                    maxLines = 1,
+                                )
+                                WindKunaiIndicator(wind = ui.wind)
+                            }
                         }
                     }
 
@@ -511,7 +512,7 @@ fun BattleScreen(
                             Text(
                                 text = when {
                                     ui.phase == BattlePhase.AIM && canPlayerAct ->
-                                        "Arraste a partir do ninja para mirar e solte · Arraste o mapa para mover · Pinça para zoom"
+                                        "Puxe no lado esquerdo para mirar e solte · Arraste o lado direito para ver o mapa · Pinça para zoom"
                                     ui.phase == BattlePhase.AI -> "Turno do oponente em andamento..."
                                     else -> "Técnica em execução..."
                                 },
@@ -1456,4 +1457,56 @@ private fun CutInVideoPlayer(
             }
         },
     )
+}
+
+/** Vento no topo: a kunai aponta para onde ele sopra e cresce com a intensidade. */
+@Composable
+private fun WindKunaiIndicator(wind: Float) {
+    val strength = abs(wind)
+    val calm = strength < 0.2f
+    val label = if (calm) "Vento calmo" else "Vento ${String.format("%.1f", strength)}"
+    Row(
+        modifier = Modifier.testTag("battle_wind_indicator"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Canvas(modifier = Modifier.size(width = 34.dp, height = 12.dp)) {
+            // 8 é a intensidade máxima sorteada pelo motor
+            val length = size.width * (0.55f + 0.45f * (strength / 8f).coerceIn(0f, 1f))
+            val left = (size.width - length) / 2f
+            val midY = size.height / 2f
+            val color = if (calm) ShinobiTextMuted else ShinobiAmber
+            scale(scaleX = if (wind < 0f) -1f else 1f, scaleY = 1f) {
+                // argola
+                drawCircle(
+                    color = color,
+                    radius = size.height * 0.2f,
+                    center = ComposeOffset(left + size.height * 0.22f, midY),
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+                // cabo
+                drawLine(
+                    color = color,
+                    start = ComposeOffset(left + size.height * 0.42f, midY),
+                    end = ComposeOffset(left + length * 0.52f, midY),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
+                // lâmina
+                val blade = Path().apply {
+                    moveTo(left + length, midY)
+                    lineTo(left + length * 0.66f, 0f)
+                    lineTo(left + length * 0.5f, midY)
+                    lineTo(left + length * 0.66f, size.height)
+                    close()
+                }
+                drawPath(blade, color)
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = ShinobiTextSecondary,
+            maxLines = 1,
+        )
+    }
 }

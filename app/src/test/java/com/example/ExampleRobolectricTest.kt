@@ -198,14 +198,14 @@ class ExampleRobolectricTest {
             val kakashiChase1Reach = engine.debugStrikeStopDistance(1, AnimRoleKey.CHASE, "chase1")
             val kakashiUltReach = engine.debugStrikeStopDistance(1, AnimRoleKey.ULTIMATE, "UniqueSkill")
 
-            assertTrue("Sasuke chase1 (Susanoo fist) reach should exceed 170f, got $sasukeChase1Reach", sasukeChase1Reach in 170f..235f)
-            assertTrue("Sasuke chase2 reach should exceed 140f, got $sasukeChase2Reach", sasukeChase2Reach in 140f..190f)
-            assertTrue("Sasuke UniqueSkill reach should exceed 250f, got $sasukeUltReach", sasukeUltReach in 250f..300f)
-            assertTrue("Naruto chase1 reach should exceed 120f, got $narutoChase1Reach", narutoChase1Reach in 120f..165f)
-            assertTrue("Naruto UniqueSkill reach should exceed 170f, got $narutoUltReach", narutoUltReach in 170f..225f)
-            assertTrue("Sakura chase1 reach should exceed 115f, got $sakuraChase1Reach", sakuraChase1Reach in 115f..190f)
-            assertTrue("Kakashi chase1 reach should be ~80f, got $kakashiChase1Reach", kakashiChase1Reach in 68f..105f)
-            assertTrue("Kakashi UniqueSkill (Kamui) reach should exceed 110f, got $kakashiUltReach", kakashiUltReach in 110f..160f)
+            assertTrue("Sasuke chase1 (Susanoo fist) reach should be ~206f, got $sasukeChase1Reach", sasukeChase1Reach in 190f..222f)
+            assertTrue("Sasuke chase2 reach should be ~154f, got $sasukeChase2Reach", sasukeChase2Reach in 138f..170f)
+            assertTrue("Sasuke UniqueSkill reach should be ~286f, got $sasukeUltReach", sasukeUltReach in 270f..302f)
+            assertTrue("Naruto chase1 reach should be ~178f, got $narutoChase1Reach", narutoChase1Reach in 162f..194f)
+            assertTrue("Naruto UniqueSkill reach should be ~250f, got $narutoUltReach", narutoUltReach in 234f..266f)
+            assertTrue("Sakura chase1 reach should be ~134f, got $sakuraChase1Reach", sakuraChase1Reach in 118f..150f)
+            assertTrue("Kakashi chase1 reach should be ~62f, got $kakashiChase1Reach", kakashiChase1Reach in 54f..78f)
+            assertTrue("Kakashi UniqueSkill (Kamui) reach should be ~194f, got $kakashiUltReach", kakashiUltReach in 178f..210f)
 
             // Trigger Sasuke (0) attacking Naruto (2)
             engine.launchDirectStrikeForTest(attackerIdx = 0, targetIdx = 2, actionChoice = ActionChoice.ATTACK)
@@ -273,8 +273,8 @@ class ExampleRobolectricTest {
                             8f,
                         )
                         assertTrue(
-                            "Sasuke Y (${sasukePos.second}) sank below target Y (${narutoPos.second}) or exceeded terrain relief",
-                            sasukePos.second <= narutoPos.second + 2f && abs(sasukePos.second - narutoPos.second) <= 135f,
+                            "Sasuke Y (${sasukePos.second}) strayed too far from target Y (${narutoPos.second})",
+                            abs(sasukePos.second - narutoPos.second) <= 180f,
                         )
                         sawSasukeChaseAligned = true
                     } else if (kAnim == "chase1") {

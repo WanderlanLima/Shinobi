@@ -16,9 +16,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.io.SequenceInputStream
-import java.util.Collections
-import java.util.zip.ZipInputStream
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -29,16 +26,6 @@ class NinjaImporter(
     private val storage: NinjaStorage,
     private val loader: NinjaLoader,
 ) {
-    private interface VirtualSource {
-        val path: String
-        fun copyToFile(dest: File)
-        fun readText(): String
-    }
-
-    private fun normalizePath(raw: String): String {
-        return raw.replace('\\', '/').trimStart('/').replace(Regex("/+"), "/")
-    }
-
     private fun queryDisplayName(uri: Uri): String {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
@@ -53,124 +40,40 @@ class NinjaImporter(
         uris: List<Uri>,
         onProgress: (String) -> Unit,
     ): Pair<List<ImportReportItem>, List<String>> = withContext(Dispatchers.IO) {
-        val results = mutableListOf<ImportReportItem>()
-        val globalWarnings = mutableListOf<String>()
-
-        val splitRegex = Regex("^(.*\\.zip)(?:\\.t\\d+)?\\.(\\d{2,4})$", RegexOption.IGNORE_CASE)
-        val partRegex = Regex("^(.*\\.zip)\\.part(\\d+)$", RegexOption.IGNORE_CASE)
-
-        val splitGroups = LinkedHashMap<String, MutableList<Pair<Int, Uri>>>()
-        val directZips = mutableListOf<Pair<String, Uri>>()
-        val looseUris = mutableListOf<Pair<String, Uri>>()
-
-        for (uri in uris) {
-            val name = queryDisplayName(uri)
-            val m1 = splitRegex.find(name)
-            val m2 = if (m1 == null) partRegex.find(name) else null
-            if (m1 != null || m2 != null) {
-                val base = (m1?.groupValues?.get(1) ?: m2!!.groupValues[1]).lowercase()
-                val num = (m1?.groupValues?.get(2) ?: m2!!.groupValues[2]).toIntOrNull() ?: 1
-                splitGroups.getOrPut(base) { mutableListOf() }.add(num to uri)
-            } else if (name.lowercase().endsWith(".zip")) {
-                directZips.add(name to uri)
-            } else {
-                looseUris.add(name to uri)
-            }
+        val sources = uris.map { uri ->
+            ImportSource(queryDisplayName(uri)) { context.contentResolver.openInputStream(uri) }
         }
+        importSources(sources, onProgress)
+    }
 
+    private fun importSources(
+        sources: List<ImportSource>,
+        onProgress: (String) -> Unit,
+    ): Pair<List<ImportReportItem>, List<String>> {
+        val results = mutableListOf<ImportReportItem>()
         val tempStage = File(context.cacheDir, "ninja_import_${System.currentTimeMillis()}").apply { mkdirs() }
         try {
-            val extractedRoot = File(tempStage, "tree").apply { mkdirs() }
-            val virtualPaths = LinkedHashMap<String, File>()
-
-            fun unpackZipStream(zipName: String, zis: ZipInputStream) {
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val norm = normalizePath(entry.name)
-                        if (norm.isNotEmpty() && !norm.startsWith("__MACOSX/")) {
-                            val outFile = File(extractedRoot, norm)
-                            // Prevent zip slip
-                            if (outFile.canonicalPath.startsWith(extractedRoot.canonicalPath)) {
-                                outFile.parentFile?.mkdirs()
-                                FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
-                                virtualPaths[norm] = outFile
-                            }
-                        }
-                    }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                }
+            val expander = ArchiveExpander(tempStage, onProgress)
+            expander.expand(sources)
+            expander.errors.forEach { (path, message) ->
+                results.add(
+                    ImportReportItem(path, path.substringAfterLast('/'), "shinobi-phaser-v1", 0, 0, 0, 0, emptyList(), false, message)
+                )
             }
-
-            directZips.forEachIndexed { idx, (name, uri) ->
-                onProgress("Abrindo arquivo ${idx + 1}/${directZips.size + splitGroups.size}: $name...")
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { ins ->
-                        ZipInputStream(ins.buffered()).use { zis -> unpackZipStream(name, zis) }
-                    }
-                } catch (e: Exception) {
-                    results.add(
-                        ImportReportItem(name, name, "shinobi-phaser-v1", 0, 0, 0, 0, emptyList(), false, "Erro ao abrir ZIP \"$name\": ${e.message}")
-                    )
-                }
-            }
-
-            var groupIdx = 0
-            for ((baseName, parts) in splitGroups) {
-                groupIdx++
-                parts.sortBy { it.first }
-                for (i in parts.indices) {
-                    if (parts[i].first != i + 1) {
-                        globalWarnings.add("Arquivo dividido \"$baseName\" pode estar faltando partes (esperado parte ${i + 1}, encontrado ${parts[i].first}).")
-                        break
-                    }
-                }
-                onProgress("Unindo partes de $baseName (${parts.size} parte(s))...")
-                try {
-                    val streams = parts.mapNotNull { (_, u) -> context.contentResolver.openInputStream(u) }
-                    if (streams.isNotEmpty()) {
-                        SequenceInputStream(Collections.enumeration(streams)).use { seq ->
-                            ZipInputStream(seq.buffered()).use { zis -> unpackZipStream(baseName, zis) }
-                        }
-                    }
-                } catch (e: Exception) {
-                    results.add(
-                        ImportReportItem(baseName, baseName, "completo-legado", 0, 0, 0, 0, emptyList(), false, "Erro ao abrir arquivo dividido \"$baseName\": ${e.message}")
-                    )
-                }
-            }
-
-            for ((name, uri) in looseUris) {
-                val norm = normalizePath(name)
-                val outFile = File(extractedRoot, norm)
-                outFile.parentFile?.mkdirs()
-                context.contentResolver.openInputStream(uri)?.use { ins ->
-                    FileOutputStream(outFile).use { fos -> ins.copyTo(fos) }
-                }
-                virtualPaths[norm] = outFile
-            }
-
-            processExtractedTree(virtualPaths, onProgress, results)
+            processExtractedTree(expander.files, onProgress, results)
+            return results to expander.warnings
         } finally {
             tempStage.deleteRecursively()
         }
-        results to globalWarnings
     }
 
     suspend fun importFolderTree(
         treeUri: Uri,
         onProgress: (String) -> Unit,
     ): Pair<List<ImportReportItem>, List<String>> = withContext(Dispatchers.IO) {
-        val results = mutableListOf<ImportReportItem>()
-        val globalWarnings = mutableListOf<String>()
-        val tempStage = File(context.cacheDir, "ninja_folder_${System.currentTimeMillis()}").apply { mkdirs() }
         try {
-            val extractedRoot = File(tempStage, "tree").apply { mkdirs() }
-            val virtualPaths = LinkedHashMap<String, File>()
             onProgress("Lendo pasta selecionada...")
-
-            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val sources = mutableListOf<ImportSource>()
             fun walkDir(docId: String, relPrefix: String) {
                 val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
                 val projection = arrayOf(
@@ -189,28 +92,21 @@ class NinjaImporter(
                         val rel = if (relPrefix.isEmpty()) name else "$relPrefix/$name"
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             walkDir(childId, rel)
-                        } else {
-                            val norm = normalizePath(rel)
-                            if (norm.endsWith(".gif", ignoreCase = true)) continue
+                        } else if (!rel.endsWith(".gif", ignoreCase = true)) {
                             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                            val outFile = File(extractedRoot, norm)
-                            outFile.parentFile?.mkdirs()
-                            context.contentResolver.openInputStream(docUri)?.use { ins ->
-                                FileOutputStream(outFile).use { fos -> ins.copyTo(fos) }
-                            }
-                            virtualPaths[norm] = outFile
+                            sources.add(ImportSource(rel) { context.contentResolver.openInputStream(docUri) })
                         }
                     }
                 }
             }
-            walkDir(rootDocId, "")
-            processExtractedTree(virtualPaths, onProgress, results)
+            walkDir(DocumentsContract.getTreeDocumentId(treeUri), "")
+            // ZIPs e partes divididas encontrados na pasta são extraídos antes da busca.
+            importSources(sources, onProgress)
         } catch (e: Exception) {
-            results.add(ImportReportItem("folder", "Pasta", "shinobi-phaser-v1", 0, 0, 0, 0, emptyList(), false, e.message ?: "Erro ao ler pasta"))
-        } finally {
-            tempStage.deleteRecursively()
+            listOf(
+                ImportReportItem("folder", "Pasta", "shinobi-phaser-v1", 0, 0, 0, 0, emptyList(), false, e.message ?: "Erro ao ler pasta")
+            ) to emptyList()
         }
-        results to globalWarnings
     }
 
     private fun processExtractedTree(
@@ -224,9 +120,15 @@ class NinjaImporter(
                 phaserRoots.add(p.removeSuffix("character.json").trimEnd('/'))
             }
         }
+        // Arquivos de um ninja que esteja numa subpasta de outro não pertencem ao de cima.
+        fun ownFiles(root: String, roots: Set<String>): Map<String, File> {
+            val others = roots.filter { it != root && it.isNotEmpty() && (root.isEmpty() || it.startsWith("$root/")) }
+            return virtualPaths.filterKeys { path -> others.none { path.startsWith("$it/") } }
+        }
+
         for (root in phaserRoots) {
             try {
-                results.add(importPhaserCharacter(root, virtualPaths, onProgress))
+                results.add(importPhaserCharacter(root, ownFiles(root, phaserRoots), onProgress))
             } catch (e: Exception) {
                 results.add(ImportReportItem(root.ifBlank { "character" }, root.ifBlank { "Ninja" }, "shinobi-phaser-v1", 0, 0, 0, 0, emptyList(), false, e.message ?: "Erro"))
             }
@@ -244,7 +146,7 @@ class NinjaImporter(
         }
         for (root in legacyRoots) {
             try {
-                results.add(importLegacyCharacter(root, virtualPaths, onProgress))
+                results.add(importLegacyCharacter(root, ownFiles(root, phaserRoots + legacyRoots), onProgress))
             } catch (e: Exception) {
                 results.add(ImportReportItem(root.ifBlank { "legado" }, root.ifBlank { "Pacote Legado" }, "completo-legado", 0, 0, 0, 0, emptyList(), false, e.message ?: "Erro"))
             }
@@ -259,10 +161,18 @@ class NinjaImporter(
                     0, 0, 0, 0,
                     emptyList(),
                     false,
-                    "Nenhum character.json (shinobi-phaser-v1) ou pacote *_completo.zip válido foi encontrado nos arquivos selecionados.",
+                    "Nenhum character.json (shinobi-phaser-v1) ou pacote *_completo.zip válido foi encontrado nos arquivos selecionados. " +
+                        describeFound(virtualPaths.keys),
                 )
             )
         }
+    }
+
+    /** Diagnóstico mostrado quando nada importável é encontrado. */
+    private fun describeFound(paths: Collection<String>): String {
+        if (paths.isEmpty()) return "Nenhum arquivo foi lido."
+        val sample = paths.take(6).joinToString(", ")
+        return "Arquivos lidos: ${paths.size} (ex.: $sample)."
     }
 
     private fun generateAutoFaceFile(sheetFile: File, destFile: File, frame0Rect: IntRectData?): Boolean {

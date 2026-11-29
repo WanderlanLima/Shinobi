@@ -49,6 +49,13 @@ class ShinobiBattleEngine(
         const val SPAWN_MARGIN = 110f
         const val TURN_TIME_SEC = 30f
         const val MOVE_BUDGET = 190f
+        // Janela (em unidades do mundo, relativa aos pés) analisada para localizar a explosão
+        private const val PROBE_MIN_X = -120f
+        private const val PROBE_MAX_X = 640f
+        private const val PROBE_MIN_Y = -460f
+        private const val PROBE_MAX_Y = 60f
+        private const val PROBE_STEP = 4f
+        private const val PROBE_BODY_REACH = 34f
     }
 
     private data class SimpleParticle(
@@ -206,6 +213,7 @@ class ShinobiBattleEngine(
     )
 
     private data class AimState(val angle: Float, val power: Float)
+    private data class SlingGuide(val anchorX: Float, val anchorY: Float, val x: Float, val y: Float)
     private data class AiPlan(val angle: Float, val power: Float, var delay: Float)
 
     private inner class CutInPending(
@@ -244,10 +252,15 @@ class ShinobiBattleEngine(
     private var afterTimer = 0f
     private var winnerTeam: Int? = null
     private var aim: AimState? = null
+    private var sling: SlingGuide? = null
     private var aiPlan: AiPlan? = null
     private var projectile: Projectile? = null
     private var dash: DashSequence? = null
     private var cutInPending: CutInPending? = null
+
+    private class CachedImpact(val offset: ImpactOffset?)
+    // Por identidade: CompiledAnimation é data class grande e mutável
+    private val impactCache = java.util.IdentityHashMap<CompiledAnimation, CachedImpact>()
 
     private val effects = mutableListOf<ActiveEffectInstance>()
     private var nextEffectId = 1
@@ -588,30 +601,32 @@ class ShinobiBattleEngine(
 
     /* ---------- Touch Input Handlers ---------- */
 
-    fun isAimHitOnActive(sxDp: Float, syDp: Float): Boolean {
-        if (phase != BattlePhase.AIM || isAiTurn() || fighters[turnIndex].lockSec > 0f) return false
-        val active = fighters[turnIndex]
-        val activeSx = (active.x - camX) * camZ + viewWidthDp / 2f
-        val activeSy = (active.y - active.runtime.bodyHeight * 0.5f - camY) * camZ + viewHeightDp / 2f
-        return hypot(sxDp - activeSx, syDp - activeSy) < 115f
-    }
+    /** O jogador pode puxar o estilingue agora? */
+    fun canAim(): Boolean =
+        phase == BattlePhase.AIM && !isAiTurn() && cutInPending == null && fighters[turnIndex].lockSec <= 0f
 
-    fun updateAimFromScreenDp(sxDp: Float, syDp: Float) {
-        val active = fighters[turnIndex]
-        val origin = getLaunchOrigin(active)
-        val wx = (sxDp - viewWidthDp / 2f) / camZ + camX
-        val wy = (syDp - viewHeightDp / 2f) / camZ + camY
-        val dx = origin.first - wx
-        val dy = origin.second - wy
-        val angle = atan2(dy, dx)
-        val power = min(1f, hypot(dx, dy) / 155f)
-        active.dir = if (cos(angle) >= 0f) 1 else -1
-        aim = AimState(angle, power)
+    fun isInSlingZone(sxDp: Float): Boolean = SlingshotAim.isInZone(sxDp, viewWidthDp)
+
+    /** Número do turno; um puxão iniciado num turno não pode disparar no seguinte. */
+    fun aimTurnToken(): Int = round
+
+    /** Atualiza a mira a partir do puxão (âncora = onde o polegar encostou), em dp de tela. */
+    fun updateSlingshotDp(anchorX: Float, anchorY: Float, x: Float, y: Float) {
+        if (!canAim()) return
+        if (sling == null) camFree = false // traz o ninja ativo de volta à tela
+        sling = SlingGuide(anchorX, anchorY, x, y)
+        val pull = SlingshotAim.pull(anchorX, anchorY, x, y, SlingshotAim.maxPullDp(viewHeightDp))
+        // Com puxão quase nulo o ângulo é ruído: não vira o ninja
+        if (pull.power > SlingshotAim.MIN_FIRE_POWER) {
+            fighters[turnIndex].dir = if (cos(pull.angle) >= 0f) 1 else -1
+        }
+        aim = AimState(pull.angle, pull.power)
     }
 
     fun releaseAim(fireIfReady: Boolean) {
         val currentAim = aim
-        if (fireIfReady && currentAim != null && currentAim.power > 0.12f && phase == BattlePhase.AIM) {
+        sling = null
+        if (fireIfReady && currentAim != null && currentAim.power > SlingshotAim.MIN_FIRE_POWER && canAim()) {
             fireShot()
         } else {
             aim = null
@@ -619,7 +634,8 @@ class ShinobiBattleEngine(
     }
 
     fun cancelAim() {
-        aim = null
+        sling = null
+        if (!isAiTurn()) aim = null
     }
 
     fun panCameraDp(dxDp: Float, dyDp: Float) {
@@ -702,6 +718,12 @@ class ShinobiBattleEngine(
             val grouped = mutableListOf<Int>()
             for (ms in rawHits.sorted()) {
                 if (grouped.isEmpty() || ms - grouped.last() > 40) grouped.add(ms)
+            }
+            // Sem impactMs no JSON, o golpe final não pode acontecer antes de a explosão aparecer,
+            // senão o alvo é arremessado e ela estoura no vazio.
+            val peakMs = if (anim != null && anim.impactMs == null) locateImpact(f, anim)?.timeMs else null
+            if (peakMs != null && grouped.isNotEmpty() && grouped.last() < peakMs) {
+                grouped[grouped.lastIndex] = peakMs
             }
             st.copy(hitTimestampsMs = grouped)
         }
@@ -1082,6 +1104,7 @@ class ShinobiBattleEngine(
         timerSec = TURN_TIME_SEC
         camFree = false
         aim = null
+        sling = null
         aiPlan = null
         val active = fighters[turnIndex]
         active.moveUsed = 0f
@@ -1313,7 +1336,7 @@ class ShinobiBattleEngine(
         }
         val stopDist = computeStrikeStopDistance(att, roleForChoice, specForChoice.animSlug)
         focus[hitFighter.team] = hitFighter.index
-        val x1 = (hitFighter.x + if (hitFighter.x > att.x) -stopDist else stopDist).coerceIn(30f, WORLD_W - 30f)
+        val x1 = strikeStandX(hitFighter.x, att.x, stopDist)
         val dashSeq = DashSequence(
             attackerIdx = att.index,
             targetIdx = hitFighter.index,
@@ -1546,6 +1569,8 @@ class ShinobiBattleEngine(
             preferredSlug,
         )
         val anim = getFighterAnim(att, animSlug)
+        val measured = anim?.let { locateImpact(att, it) }
+        if (measured != null) return measured.forward.coerceIn(40f, 520f)
         val events = anim?.eventsMs?.particles?.takeIf { it.isNotEmpty() }
             ?: att.runtime.actionEvents[role]?.particles
             ?: emptyList()
@@ -1572,6 +1597,67 @@ class ShinobiBattleEngine(
             }
         }
         return if (bestReach > 0f) bestReach.coerceIn(60f, 300f) else 62f
+    }
+
+    /** Mede no próprio spritesheet onde a explosão da animação é desenhada. */
+    private fun locateImpact(att: FighterEntity, anim: CompiledAnimation): ImpactOffset? {
+        impactCache[anim]?.let { return it.offset }
+        val w = ((PROBE_MAX_X - PROBE_MIN_X) / PROBE_STEP).toInt()
+        val h = ((PROBE_MAX_Y - PROBE_MIN_Y) / PROBE_STEP).toInt()
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(1f / PROBE_STEP, 1f / PROBE_STEP)
+        canvas.translate(-PROBE_MIN_X, -PROBE_MIN_Y)
+        val frames = ImpactLocator.sampleTimesMs(anim.durationMs, anim.impactMs).map { timeMs ->
+            bitmap.eraseColor(Color.TRANSPARENT)
+            SpriteAnimator.drawCompiledAnimationFrame(
+                canvas = canvas,
+                anim = anim,
+                elapsedMs = timeMs.toLong(),
+                loop = false,
+                worldX = 0f,
+                worldY = 0f,
+                dir = 1,
+                nativeFacing = att.runtime.facing,
+                charWorldScale = att.runtime.charWorldScale,
+            )
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            ImpactFrame(pixels, w, h, timeMs)
+        }
+        bitmap.recycle()
+        val offset = ImpactLocator.locate(
+            frames = frames,
+            originX = -PROBE_MIN_X / PROBE_STEP,
+            originY = -PROBE_MIN_Y / PROBE_STEP,
+            worldPerPixel = PROBE_STEP,
+            bodyReach = PROBE_BODY_REACH,
+        )
+        impactCache[anim] = CachedImpact(offset)
+        return offset
+    }
+
+    /** X onde o atacante para; troca de lado se o lado natural cair fora do mapa. */
+    private fun strikeStandX(targetX: Float, fromX: Float, distance: Float): Float {
+        val minX = 30f
+        val maxX = WORLD_W - 30f
+        val natural = if (targetX >= fromX) targetX - distance else targetX + distance
+        if (natural in minX..maxX) return natural
+        val mirrored = targetX * 2f - natural
+        return if (mirrored in minX..maxX) mirrored else natural.coerceIn(minX, maxX)
+    }
+
+    /**
+     * Altura dos pés do atacante. Alvo no chão: mesmo nível dos pés do alvo (é como a arte foi
+     * desenhada). Alvo no ar: sobe até a explosão coincidir com o centro do corpo dele.
+     */
+    private fun strikeStandY(att: FighterEntity, tg: FighterEntity, standX: Float, animSlug: String?, role: AnimRoleKey): Float {
+        if (!tg.air) return tg.y
+        val slug = CombatParser.resolveRoleAnimationSlug(att.runtime.roles, att.runtime.animations.keys, role, animSlug)
+        val impact = getFighterAnim(att, slug)?.let { locateImpact(att, it) }
+            ?: return min(findGroundY(standX), tg.y)
+        val aligned = tg.y - tg.runtime.bodyHeight * 0.5f - impact.vertical
+        return min(aligned, max(findGroundY(standX), tg.y))
     }
 
     private fun computeChaseStopDistance(ally: FighterEntity, chaser: ChaseSkillSpec): Float {
@@ -1637,8 +1723,18 @@ class ShinobiBattleEngine(
                 ensureMoveAnim(att)
                 if (d.t >= d.dashDur) {
                     att.x = d.x1
-                    att.y = findGroundY(att.x)
-                    att.air = false
+                    val spec = when (d.actionChoice) {
+                        ActionChoice.ULTIMATE -> att.runtime.entry.combat.ultimate
+                        ActionChoice.SKILL -> att.runtime.entry.combat.skill
+                        ActionChoice.ATTACK -> att.runtime.entry.combat.attack
+                    }
+                    val role = when (d.actionChoice) {
+                        ActionChoice.ULTIMATE -> AnimRoleKey.ULTIMATE
+                        ActionChoice.SKILL -> AnimRoleKey.SKILL
+                        ActionChoice.ATTACK -> AnimRoleKey.ATTACK
+                    }
+                    att.y = strikeStandY(att, tg, att.x, spec.animSlug, role)
+                    att.air = att.y < findGroundY(att.x) - 2f
                     att.vy = 0f
                     d.phase = DashPhase.STRIKE
                     d.t = 0f
@@ -1682,9 +1778,8 @@ class ShinobiBattleEngine(
                     d.chaseDist = computeChaseStopDistance(ally, next.chaser)
                     d.xChaseStart = ally.x
                     d.yChaseStart = ally.y
-                    val side = if (tg.x >= ally.x) -d.chaseDist else d.chaseDist
-                    d.xChaseEnd = (tg.x + side).coerceIn(30f, WORLD_W - 30f)
-                    d.yChaseEnd = min(findGroundY(d.xChaseEnd), tg.y)
+                    d.xChaseEnd = strikeStandX(tg.x, ally.x, d.chaseDist)
+                    d.yChaseEnd = strikeStandY(ally, tg, d.xChaseEnd, next.chaser.animSlug, AnimRoleKey.CHASE)
                     audioEngine.playSynth(SynthKind.CHASE)
                     pushCallout("PERSEGUIÇÃO!", tg.x, tg.y - tg.runtime.bodyHeight - 24f, Color.parseColor("#7DD3FC"))
                 } else if (waitingForFall && d.waitDur < 2.6f) {
@@ -1696,12 +1791,11 @@ class ShinobiBattleEngine(
                 }
             }
             DashPhase.CHASE_DASH -> {
-                val side = if (tg.x >= d.xChaseStart) -d.chaseDist else d.chaseDist
-                d.xChaseEnd = (tg.x + side).coerceIn(30f, WORLD_W - 30f)
-                d.yChaseEnd = min(findGroundY(d.xChaseEnd), tg.y)
+                d.xChaseEnd = strikeStandX(tg.x, d.xChaseStart, d.chaseDist)
+                d.yChaseEnd = strikeStandY(att, tg, d.xChaseEnd, d.activeChaser?.animSlug, AnimRoleKey.CHASE)
                 val k = d.t / 0.16f
                 att.x = lerp(d.xChaseStart, d.xChaseEnd, k)
-                att.y = min(findGroundY(att.x), lerp(d.yChaseStart, d.yChaseEnd, k))
+                att.y = lerp(d.yChaseStart, d.yChaseEnd, k)
                 att.dir = if (tg.x >= att.x) 1 else -1
                 att.vy = 0f
                 att.vx = 0f
@@ -1773,10 +1867,11 @@ class ShinobiBattleEngine(
 
             val holdAttackerInChase = curDashGlobal != null &&
                 curDashGlobal.attackerIdx == f.index &&
-                (curDashGlobal.phase == DashPhase.CHASE_DASH || curDashGlobal.phase == DashPhase.CHASE_STRIKE)
+                (curDashGlobal.phase == DashPhase.STRIKE ||
+                    curDashGlobal.phase == DashPhase.CHASE_DASH || curDashGlobal.phase == DashPhase.CHASE_STRIKE)
             val holdTargetInChaseStrike = curDashGlobal != null &&
                 curDashGlobal.targetIdx == f.index &&
-                curDashGlobal.phase == DashPhase.CHASE_STRIKE &&
+                (curDashGlobal.phase == DashPhase.STRIKE || curDashGlobal.phase == DashPhase.CHASE_STRIKE) &&
                 fighters[curDashGlobal.attackerIdx].timeline?.strike?.finalImpactApplied != true
             val holdInAir = holdAttackerInChase || holdTargetInChaseStrike
 
@@ -2221,6 +2316,8 @@ class ShinobiBattleEngine(
             strokePaint.strokeWidth = 2f
             canvas.drawCircle(origin.first, origin.second, 7f, strokePaint)
 
+            drawAimArc(canvas, origin.first, origin.second, curAim, natCol)
+
             for (i in 0 until 34) {
                 for (k in 0 until 3) {
                     vx += (wind * 14f) / 60f
@@ -2332,6 +2429,77 @@ class ShinobiBattleEngine(
 
         canvas.restore()
         EffectRenderer.drawScreenEffectsLayer(canvas, effects, nowMs, cw, ch)
+        drawSlingGuide(canvas)
+    }
+
+    /** Arco em volta do ninja ativo: mostra ângulo (ponteiro) e força (preenchimento). */
+    private fun drawAimArc(canvas: Canvas, x: Float, y: Float, current: AimState, color: Int) {
+        val radius = 58f
+        val degrees = (current.angle * 180.0 / PI).toFloat()
+        val dirX = cos(current.angle)
+        val dirY = sin(current.angle)
+
+        // Trilho de 360° e trecho proporcional à força, centrado no ângulo de disparo
+        strokePaint.color = Color.WHITE
+        strokePaint.alpha = 55
+        strokePaint.strokeWidth = 3f
+        canvas.drawCircle(x, y, radius, strokePaint)
+        val sweep = 12f + 96f * current.power
+        strokePaint.color = color
+        strokePaint.alpha = 255
+        strokePaint.strokeWidth = 7f
+        canvas.drawArc(x - radius, y - radius, x + radius, y + radius, degrees - sweep / 2f, sweep, false, strokePaint)
+        strokePaint.strokeWidth = 3f
+        canvas.drawLine(x + dirX * 14f, y + dirY * 14f, x + dirX * (radius + 12f), y + dirY * (radius + 12f), strokePaint)
+
+        var elevation = (-degrees).roundToInt()
+        if (elevation > 90) elevation = 180 - elevation
+        if (elevation < -90) elevation = -180 - elevation
+        textPaint.typeface = sansTypeface
+        textPaint.textSize = 13f
+        textPaint.color = Color.WHITE
+        textPaint.alpha = 255
+        canvas.drawText("${elevation}° · ${(current.power * 100f).roundToInt()}%", x, y + radius + 18f, textPaint)
+    }
+
+    /** Elástico desenhado sob o polegar, em coordenadas de tela. */
+    private fun drawSlingGuide(canvas: Canvas) {
+        val guide = sling ?: return
+        val power = aim?.power ?: return
+        val maxPull = SlingshotAim.maxPullDp(viewHeightDp)
+        val ax = guide.anchorX * density
+        val ay = guide.anchorY * density
+        var dx = guide.x - guide.anchorX
+        var dy = guide.y - guide.anchorY
+        val length = hypot(dx, dy)
+        if (length > maxPull) {
+            dx *= maxPull / length
+            dy *= maxPull / length
+        }
+        val kx = ax + dx * density
+        val ky = ay + dy * density
+        val ready = power > SlingshotAim.MIN_FIRE_POWER
+        val accent = Color.parseColor(if (ready) "#F59E0B" else "#94A3B8")
+
+        strokePaint.color = Color.WHITE
+        strokePaint.alpha = 60
+        strokePaint.strokeWidth = 1.5f * density
+        canvas.drawCircle(ax, ay, maxPull * density, strokePaint)
+        strokePaint.color = accent
+        strokePaint.strokeWidth = 3f * density
+        canvas.drawLine(ax, ay, kx, ky, strokePaint)
+        canvas.drawCircle(ax, ay, 7f * density, strokePaint)
+        paint.color = accent
+        paint.alpha = 190
+        canvas.drawCircle(kx, ky, 20f * density, paint)
+        paint.alpha = 255
+
+        textPaint.typeface = sansTypeface
+        textPaint.textSize = 12f * density
+        textPaint.color = Color.WHITE
+        val label = if (ready) "${(power * 100f).roundToInt()}%" else "Solte para cancelar"
+        // Acima do polegar, para o dedo não cobrir o número
+        canvas.drawText(label, kx, ky - 34f * density, textPaint)
     }
 
     internal data class DebugEffectSnapshot(
@@ -2369,7 +2537,7 @@ class ShinobiBattleEngine(
         if (actionChoice == ActionChoice.ULTIMATE) att.chakra = 100f
         if (actionChoice == ActionChoice.SKILL) att.chakra = max(att.chakra, spec.chakraCost.toFloat())
         val stopDist = computeStrikeStopDistance(att, role, spec.animSlug)
-        val x1 = (tg.x + if (tg.x > att.x) -stopDist else stopDist).coerceIn(30f, WORLD_W - 30f)
+        val x1 = strikeStandX(tg.x, att.x, stopDist)
         dash = DashSequence(
             attackerIdx = attackerIdx,
             targetIdx = targetIdx,

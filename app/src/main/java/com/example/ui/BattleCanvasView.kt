@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.view.MotionEvent
 import android.view.View
 import com.example.engine.ShinobiBattleEngine
+import com.example.engine.SlingshotAim
 import kotlin.math.hypot
 
 @SuppressLint("ViewConstructor")
@@ -14,7 +15,11 @@ class BattleCanvasView(
     private val engine: ShinobiBattleEngine,
 ) : View(context) {
 
-    private var gestureMode: String? = null // "aim" | "pan" | "zoom"
+    private var gestureMode: String? = null // "sling" (aguardando puxão) | "aim" | "pan" | "zoom"
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var anchorX = 0f
+    private var anchorY = 0f
+    private var aimToken = 0
     private var prevX = 0f
     private var prevY = 0f
     private var pinchBaseDist = 1f
@@ -51,11 +56,15 @@ class BattleCanvasView(
             MotionEvent.ACTION_DOWN -> {
                 val sx = event.x / density
                 val sy = event.y / density
+                activePointerId = event.getPointerId(0)
                 prevX = sx
                 prevY = sy
-                gestureMode = if (engine.isAimHitOnActive(sx, sy)) {
-                    engine.updateAimFromScreenDp(sx, sy)
-                    "aim"
+                anchorX = sx
+                anchorY = sy
+                // Lado esquerdo puxa o estilingue; o resto (ou fora da vez) move a câmera.
+                gestureMode = if (engine.canAim() && engine.isInSlingZone(sx)) {
+                    aimToken = engine.aimTurnToken()
+                    "sling"
                 } else {
                     "pan"
                 }
@@ -63,7 +72,8 @@ class BattleCanvasView(
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (event.pointerCount >= 2) {
+                // Com o estilingue já puxado, um segundo toque no campo não cancela a mira.
+                if (gestureMode != "aim" && event.pointerCount >= 2) {
                     pinchBaseDist = getPinchDist(event)
                     pinchBaseZoom = engine.camZ
                     gestureMode = "zoom"
@@ -76,46 +86,60 @@ class BattleCanvasView(
                 if (gestureMode == "zoom" && event.pointerCount >= 2) {
                     val d = getPinchDist(event)
                     engine.setZoom(pinchBaseZoom * (d / pinchBaseDist))
-                } else if (gestureMode == "pan" && event.pointerCount == 1) {
-                    val sx = event.x / density
-                    val sy = event.y / density
+                    return true
+                }
+                val index = event.findPointerIndex(activePointerId)
+                if (index < 0) return true
+                val sx = event.getX(index) / density
+                val sy = event.getY(index) / density
+                if (gestureMode == "pan" && event.pointerCount == 1) {
                     engine.panCameraDp(sx - prevX, sy - prevY)
                     prevX = sx
                     prevY = sy
-                } else if (gestureMode == "aim" && event.pointerCount == 1) {
-                    engine.updateAimFromScreenDp(event.x / density, event.y / density)
+                    return true
                 }
-                return true
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                if (event.pointerCount - 1 < 2 && gestureMode == "zoom") {
-                    val remainingIdx = if (event.actionIndex == 0) 1 else 0
-                    if (remainingIdx < event.pointerCount) {
-                        prevX = event.getX(remainingIdx) / density
-                        prevY = event.getY(remainingIdx) / density
-                        gestureMode = "pan"
+                if (gestureMode == "sling" && hypot(sx - anchorX, sy - anchorY) > SlingshotAim.TOUCH_SLOP_DP) {
+                    gestureMode = "aim"
+                }
+                if (gestureMode == "aim") {
+                    if (engine.aimTurnToken() != aimToken) {
+                        gestureMode = null // o turno acabou durante o puxão
                     } else {
-                        gestureMode = null
+                        engine.updateSlingshotDp(anchorX, anchorY, sx, sy)
                     }
                 }
                 return true
             }
-            MotionEvent.ACTION_UP -> {
-                if (gestureMode == "aim") {
-                    engine.releaseAim(fireIfReady = true)
+            MotionEvent.ACTION_POINTER_UP -> {
+                val liftedId = event.getPointerId(event.actionIndex)
+                if (gestureMode == "aim" && liftedId == activePointerId) {
+                    finishAim(fire = true)
+                } else if (gestureMode == "zoom" && event.pointerCount - 1 < 2) {
+                    val remainingIdx = if (event.actionIndex == 0) 1 else 0
+                    activePointerId = event.getPointerId(remainingIdx)
+                    prevX = event.getX(remainingIdx) / density
+                    prevY = event.getY(remainingIdx) / density
+                    gestureMode = "pan"
                 }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (gestureMode == "aim") finishAim(fire = true)
                 gestureMode = null
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (gestureMode == "aim") {
-                    engine.releaseAim(fireIfReady = false)
-                }
+                if (gestureMode == "aim") finishAim(fire = false)
                 gestureMode = null
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun finishAim(fire: Boolean) {
+        engine.releaseAim(fireIfReady = fire && engine.aimTurnToken() == aimToken)
+        gestureMode = null
     }
 
     private fun getPinchDist(event: MotionEvent): Float {
