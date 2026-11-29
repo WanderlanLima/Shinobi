@@ -1,9 +1,6 @@
 package com.example.ui
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -45,8 +42,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -86,12 +81,6 @@ import com.example.ui.theme.*
 import kotlin.math.ceil
 import kotlin.math.min
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
 @Composable
 fun BattleScreen(
     teams: Pair<List<LoadedNinjaRuntime>, List<LoadedNinjaRuntime>>,
@@ -103,22 +92,8 @@ fun BattleScreen(
     onExitToMenu: () -> Unit,
 ) {
     val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
     val appState by viewModel.uiState.collectAsState()
     val muted = appState.audioMuted
-
-    var forceLandscape by remember { mutableStateOf(true) }
-
-    DisposableEffect(activity, forceLandscape) {
-        activity?.requestedOrientation = if (forceLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
 
     var uiSnapshot by remember(matchKey) { mutableStateOf<BattleUiSnapshot?>(null) }
 
@@ -248,33 +223,8 @@ fun BattleScreen(
                                 contentDescription = if (muted) "Ativar áudio" else "Silenciar áudio",
                                 onClick = { viewModel.toggleMute() },
                             )
-                            HudUtilityButton(
-                                tag = "battle_orientation_button",
-                                icon = if (forceLandscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                                contentDescription = if (forceLandscape) "Rotação livre" else "Travar horizontal",
-                                onClick = { forceLandscape = !forceLandscape },
-                            )
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = ShinobiSurface,
-                        ) {
-                            val activeName = ui.fighters.getOrNull(ui.turnIndex)?.name?.split(" ")?.first().orEmpty()
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = "$activeName · ${ui.timerSec}s",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = ShinobiTextSecondary,
-                                    maxLines = 1,
-                                )
-                                WindKunaiIndicator(strength = ui.windStrength, angleDeg = ui.windAngleDeg)
-                            }
-                        }
                     }
 
                     // Right: Team 1 HUD
@@ -306,6 +256,30 @@ fun BattleScreen(
                     )
                 }
 
+                // Turno e vento no topo central. É uma Row simples (e não Surface) para os
+                // toques continuarem chegando ao campo de batalha.
+                if (ui != null) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(ShinobiHudBar.copy(alpha = 0.72f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val activeName = ui.fighters.getOrNull(ui.turnIndex)?.name?.split(" ")?.first().orEmpty()
+                        Text(
+                            text = "$activeName · ${ui.timerSec}s",
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        WindKunaiIndicator(strength = ui.windStrength, angleDeg = ui.windAngleDeg)
+                    }
+                }
+
                 // Sky-Level Combo Banner (Top-Left)
                 ui?.comboBanner?.let { banner ->
                     key(banner.key) {
@@ -316,7 +290,7 @@ fun BattleScreen(
                             enter = slideInHorizontally(initialOffsetX = { -40 }) + fadeIn(),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(start = 12.dp, top = 10.dp),
+                                .padding(start = 12.dp, top = 46.dp),
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -419,6 +393,8 @@ fun BattleScreen(
                 ) {
                     val dockMaxWidth = maxWidth
                     val isWideDock = dockMaxWidth >= 640.dp
+                    // a fila de turnos só aparece quando sobra largura além dos botões
+                    val showTurnQueue = dockMaxWidth >= if ((ui.teamSize) > 1) 760.dp else 660.dp
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -430,7 +406,7 @@ fun BattleScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (isWideDock) {
+                            if (showTurnQueue) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -508,7 +484,7 @@ fun BattleScreen(
                         }
 
                         // Center Hint on Wide Screens
-                        if (dockMaxWidth >= 820.dp) {
+                        if (dockMaxWidth >= 900.dp) {
                             Text(
                                 text = when {
                                     ui.phase == BattlePhase.AIM && canPlayerAct ->
@@ -639,22 +615,20 @@ fun BattleScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.78f))
-                    .padding(16.dp),
+                    .padding(8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 440.dp)
+                        .widthIn(max = 560.dp)
                         .heightIn(max = 420.dp),
                     shape = RoundedCornerShape(14.dp),
                     color = ShinobiModalBg,
                     border = BorderStroke(1.dp, ShinobiBorderLight),
                 ) {
                     Column(
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
@@ -680,10 +654,13 @@ fun BattleScreen(
                             modifier = Modifier.padding(top = 4.dp),
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             listOf(0, 1).forEach { team ->
@@ -718,7 +695,7 @@ fun BattleScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -761,12 +738,10 @@ fun BattleScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .testTag("battle_exit_menu_button")
                                 .clickable { onExitToMenu() },

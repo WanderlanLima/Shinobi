@@ -328,6 +328,7 @@ data class DynamicCombatKit(
     val skillDisplayList: List<SkillDisplayItem>,
     val chaseDisplayList: List<ChaseDisplayItem>,
     val hasDistinctSkill: Boolean,
+    val passiveDisplayList: List<SkillDisplayItem> = emptyList(),
 )
 
 enum class NinjaSourceType {

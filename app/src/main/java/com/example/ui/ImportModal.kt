@@ -89,7 +89,7 @@ fun ImportModal(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.78f))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(16.dp),
+                .padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
@@ -107,7 +107,7 @@ fun ImportModal(
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(width = 1.dp, color = ShinobiBorder)
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -483,7 +483,7 @@ fun ImportModal(
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(width = 1.dp, color = ShinobiBorder)
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                            .padding(horizontal = 18.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
                         Button(

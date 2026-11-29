@@ -1,7 +1,7 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,37 +12,35 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.CombatParser
 import com.example.engine.TeamPicker
 import com.example.model.*
 import com.example.ui.theme.*
+import kotlin.math.roundToInt
 
 fun natureToColor(nature: NatureKey): Color = when (nature) {
     NatureKey.WIND -> NatureWindColor
@@ -151,459 +149,391 @@ fun SelectScreen(
     }
     val confirmDisabled = loadingMatch || (if (isSquad) !teamFull && !canAdd else selected == null)
     val accent = selected?.let { natureToColor(it.combat.nature) } ?: ShinobiAmber
+    var showFullArt by remember { mutableStateOf(false) }
+
+    val subtitle = when {
+        step == 1 && firstTeam.isNotEmpty() ->
+            "Jogador 1 confirmado: ${firstTeam.joinToString(", ") { it.name.split(" ").first() }}"
+        isSquad -> "A ordem define os turnos e a prioridade na perseguição." +
+            if (maxCopies > 1) " Há poucos ninjas, então é permitido repetir." else ""
+        mode == GameMode.IA -> "Toque em um ninja para ver a ficha"
+        else -> "Toque em um ninja para ver a ficha · turnos no mesmo aparelho"
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ShinobiBg)
     ) {
-        // Dynamic elemental glow backdrop
+        // Brilho elemental atrás da arte
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(ShinobiBgDeep, Color(0xFF121B38), ShinobiBg),
                 )
             )
-            if (selected != null) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.22f), Color.Transparent),
-                        center = Offset(size.width * 0.28f, size.height * 0.58f),
-                        radius = size.maxDimension * 0.58f,
-                    ),
-                    center = Offset(size.width * 0.28f, size.height * 0.58f),
-                    radius = size.maxDimension * 0.58f,
-                )
-            }
+            val glowCenter = Offset(size.width * 0.42f, size.height * 0.55f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.26f), Color.Transparent),
+                    center = glowCenter,
+                    radius = size.maxDimension * 0.5f,
+                ),
+                center = glowCenter,
+                radius = size.maxDimension * 0.5f,
+            )
         }
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(ShinobiBg.copy(alpha = 0.8f))
-                    .border(width = 1.dp, color = ShinobiBorder.copy(alpha = 0.8f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            // paisagem em três colunas: lista, arte em destaque e ficha
+            val rosterWidth = if (maxWidth >= 820.dp) 176.dp else 140.dp
+            val infoWidth = (maxWidth * 0.38f).coerceIn(248.dp, 430.dp)
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                SelectTopBar(
+                    title = stepTitle,
+                    subtitle = subtitle,
+                    enabled = !loadingMatch,
+                    onBack = { handleBack() },
+                    onOpenImport = onOpenImport,
+                )
+
                 Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("select_back_button")
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !loadingMatch) { handleBack() },
-                        shape = RoundedCornerShape(10.dp),
-                        color = ShinobiSurface,
-                        border = BorderStroke(1.dp, ShinobiBorderLight),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Voltar",
-                                tint = ShinobiTextPrimary,
-                            )
-                        }
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stepTitle,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = ShinobiAmberLight,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (step == 1 && firstTeam.isNotEmpty()) {
-                            Text(
-                                text = "Jogador 1 confirmado: ${firstTeam.joinToString(", ") { it.name.split(" ").first() }}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ShinobiTextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else if (aiBuildsTeam) {
-                            Text(
-                                text = "A IA escolhe o time dela ao iniciar",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ShinobiTextMuted,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("select_import_button")
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !loadingMatch) { onOpenImport() },
-                    shape = RoundedCornerShape(10.dp),
-                    color = ShinobiSurface,
-                    border = BorderStroke(1.dp, ShinobiBorderLight),
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Upload,
-                            contentDescription = "Importar Ninja",
-                            tint = ShinobiTextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Importar Ninja",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ShinobiTextPrimary,
-                        )
-                    }
-                }
-            }
+                    RosterRail(
+                        roster = roster,
+                        selectedId = selected?.id,
+                        firstPickId = if (!isSquad && step == 1) firstTeam.firstOrNull()?.id else null,
+                        picks = picks,
+                        isSquad = isSquad,
+                        enabled = !loadingMatch,
+                        viewModel = viewModel,
+                        onSelectNinja = { selected = it },
+                        modifier = Modifier
+                            .width(rosterWidth)
+                            .fillMaxHeight(),
+                    )
 
-            // Main Split Workspace
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(14.dp)
-            ) {
-                val containerWidth = maxWidth
-                val isWide = containerWidth >= 640.dp
-
-                if (isWide) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        ShowcasePanel(
-                            selected = selected,
-                            accent = accent,
-                            viewModel = viewModel,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        )
-                        RosterAndConfirmPanel(
-                            roster = roster,
-                            selected = selected,
-                            picks = picks,
-                            firstTeam = firstTeam,
-                            step = step,
-                            isSquad = isSquad,
-                            teamCount = teamCount,
-                            maxCopies = maxCopies,
-                            loadingMatch = loadingMatch,
-                            loadError = loadError,
-                            confirmLabel = confirmLabel,
-                            confirmDisabled = confirmDisabled,
-                            isWide = true,
-                            viewModel = viewModel,
-                            onSelectNinja = { selected = it },
-                            onRemovePick = { slot -> picks = picks.filterIndexed { i, _ -> i != slot } },
-                            onConfirm = handleConfirm,
-                            modifier = Modifier
-                                .width(if (containerWidth >= 900.dp) 380.dp else 340.dp)
-                                .fillMaxHeight(),
-                        )
-                    }
-                } else {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        ShowcasePanel(
-                            selected = selected,
+                        HeroStage(
+                            ninja = selected,
                             accent = accent,
                             viewModel = viewModel,
+                            onExpand = { showFullArt = true },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
                         )
-                        RosterAndConfirmPanel(
-                            roster = roster,
-                            selected = selected,
-                            picks = picks,
-                            firstTeam = firstTeam,
-                            step = step,
-                            isSquad = isSquad,
-                            teamCount = teamCount,
-                            maxCopies = maxCopies,
-                            loadingMatch = loadingMatch,
-                            loadError = loadError,
-                            confirmLabel = confirmLabel,
-                            confirmDisabled = confirmDisabled,
-                            isWide = false,
-                            viewModel = viewModel,
-                            onSelectNinja = { selected = it },
-                            onRemovePick = { slot -> picks = picks.filterIndexed { i, _ -> i != slot } },
-                            onConfirm = handleConfirm,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        if (isSquad) {
+                            SquadSlots(
+                                teamCount = teamCount,
+                                picks = picks,
+                                enabled = !loadingMatch,
+                                viewModel = viewModel,
+                                onRemovePick = { slot ->
+                                    picks = picks.filterIndexed { i, _ -> i != slot }
+                                },
+                            )
+                        }
                     }
+
+                    InfoPanel(
+                        ninja = selected,
+                        roster = roster,
+                        accent = accent,
+                        loadError = loadError,
+                        confirmLabel = confirmLabel,
+                        confirmDisabled = confirmDisabled,
+                        viewModel = viewModel,
+                        onConfirm = { handleConfirm() },
+                        modifier = Modifier
+                            .width(infoWidth)
+                            .fillMaxHeight(),
+                    )
                 }
             }
+        }
+
+        val expanded = selected
+        if (showFullArt && expanded != null) {
+            FullArtViewer(
+                ninja = expanded,
+                viewModel = viewModel,
+                onClose = { showFullArt = false },
+            )
         }
     }
 }
 
 @Composable
-private fun ShowcasePanel(
-    selected: NinjaRosterEntry?,
-    accent: Color,
-    viewModel: ShinobiViewModel,
-    modifier: Modifier = Modifier,
+private fun SelectTopBar(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onBack: () -> Unit,
+    onOpenImport: () -> Unit,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = ShinobiSurface.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, ShinobiBorder),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(ShinobiBg.copy(alpha = 0.85f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (selected == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Selecione um ninja na lista ao lado.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = ShinobiTextMuted,
-                )
-            }
-            return@Surface
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("select_back_button")
+                .clip(RoundedCornerShape(10.dp))
+                .background(ShinobiSurface)
+                .border(1.dp, ShinobiBorderLight, RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled) { onBack() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Voltar",
+                tint = ShinobiTextPrimary,
+            )
         }
 
-        val artBitmap = rememberResourceBitmap(selected.previewArtRef, viewModel, maxDim = 900)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                fontWeight = FontWeight.Bold,
+                color = ShinobiAmberLight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                color = ShinobiTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val showcaseWide = maxWidth >= 480.dp
+        Row(
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("select_import_button")
+                .clip(RoundedCornerShape(10.dp))
+                .background(ShinobiSurface)
+                .border(1.dp, ShinobiAmber.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled) { onOpenImport() }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Upload,
+                contentDescription = null,
+                tint = ShinobiAmberLight,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Importar",
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = ShinobiAmberLight,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RosterRail(
+    roster: List<NinjaRosterEntry>,
+    selectedId: String?,
+    firstPickId: String?,
+    picks: List<NinjaRosterEntry>,
+    isSquad: Boolean,
+    enabled: Boolean,
+    viewModel: ShinobiViewModel,
+    onSelectNinja: (NinjaRosterEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(roster, key = { it.id }) { n ->
+            val isSelected = selectedId == n.id
+            val pickedCount = picks.count { it.id == n.id }
+            val faceBmp = rememberResourceBitmap(n.previewFaceRef, viewModel, maxDim = 256)
+            val element = natureToColor(n.combat.nature)
+
+            Box(
+                modifier = Modifier
+                    .aspectRatio(0.86f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ShinobiSurfaceElevated)
+                    .border(
+                        width = if (isSelected) 3.dp else 1.dp,
+                        color = if (isSelected) ShinobiAmberLight else ShinobiBorderLight,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .testTag("ninja_card_${n.id}")
+                    .clickable(enabled = enabled) { onSelectNinja(n) },
+            ) {
+                if (faceBmp != null) {
+                    Image(
+                        bitmap = faceBmp,
+                        contentDescription = n.name,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = n.name.take(2).uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ShinobiTextMuted,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                // ponto com a cor do elemento
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(element)
+                        .border(1.dp, Color.Black.copy(alpha = 0.6f), CircleShape),
+                )
+
+                val badge = when {
+                    isSquad && pickedCount > 1 -> "×$pickedCount"
+                    isSquad && pickedCount == 1 -> "TIME"
+                    firstPickId == n.id -> "P1"
+                    else -> null
+                }
+                if (badge != null) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = ShinobiBgDeep,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ShinobiAmber)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+
+                Text(
+                    text = n.name.split(" ").first(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 3.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Arte do ninja ocupando toda a coluna central, com nome, elemento e função. */
+@Composable
+private fun HeroStage(
+    ninja: NinjaRosterEntry?,
+    accent: Color,
+    viewModel: ShinobiViewModel,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.10f), accent.copy(alpha = 0.30f), ShinobiBgDeep)
+                )
+            )
+            .border(1.5.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+            .testTag("select_hero_art")
+            .clickable(enabled = ninja != null) { onExpand() },
+    ) {
+        if (ninja == null) {
+            Text(
+                text = "Nenhum ninja disponível",
+                color = ShinobiTextMuted,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else {
+            Crossfade(targetState = ninja, label = "hero_art") { shown ->
+                NinjaArt(
+                    ninja = shown,
+                    viewModel = viewModel,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // miniatura animada: como o ninja aparece em batalha
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
+            ) {
+                key(ninja.id) {
+                    SpritePreview(ninja = ninja, viewModel = viewModel, heightDp = 64.dp)
+                }
+            }
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))
+                        )
+                    )
+                    .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                @Composable
-                fun ArtBox(boxMod: Modifier) {
-                    Box(
-                        modifier = boxMod
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ShinobiBgDeep.copy(alpha = 0.65f))
-                            .padding(10.dp),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        if (artBitmap != null) {
-                            Image(
-                                bitmap = artBitmap,
-                                contentDescription = selected.name,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            SpritePreview(
-                                ninja = selected,
-                                viewModel = viewModel,
-                                heightDp = if (showcaseWide) 210.dp else 170.dp,
-                            )
-                        }
-                    }
-                }
-
-                @Composable
-                fun IdentityAndSkills(colMod: Modifier) {
-                    Column(
-                        modifier = colMod,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = selected.name,
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontSize = if (showcaseWide) 32.sp else 28.sp,
-                                    lineHeight = 34.sp,
-                                ),
-                                color = Color.White,
-                            )
-
-                            Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) {
-                                        append(selected.combat.natureLabel)
-                                    }
-                                    append(" · ${selected.combat.roleLabel}")
-                                    append(" · HP ${selected.combat.displayHp} (${selected.combat.maxHp} Arena)")
-                                    append(" · ATK ${selected.combat.displayAtk}")
-                                    append(" · DEF ${selected.combat.displayDef}")
-                                    if (!selected.formatLabel.isNullOrBlank()) {
-                                        append(" · ${selected.formatLabel}")
-                                    }
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ShinobiTextSecondary,
-                            )
-                        }
-
-                        // Skills Breakdown
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(width = 1.dp, color = ShinobiBorder.copy(alpha = 0.85f), shape = RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Surface(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ShinobiBgDeep.copy(alpha = 0.72f),
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(
-                                            text = "${selected.combat.attack.slotLabel}: ${selected.combat.attack.name}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ShinobiAmberLight,
-                                        )
-                                        val fx = selected.combat.attack.statusEffects.joinToString(", ") { it.label }
-                                        Text(
-                                            text = "Causa ${CombatParser.CHASE_STATE_LABELS[selected.combat.attack.causesState]}" +
-                                                if (fx.isNotEmpty()) " · $fx" else "",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                            color = ShinobiTextMuted,
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ShinobiBgDeep.copy(alpha = 0.72f),
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(
-                                            text = "Ôgi: ${selected.combat.ultimate.name}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ShinobiAmberLight,
-                                        )
-                                        val fx = selected.combat.ultimate.statusEffects.joinToString(", ") { it.label }
-                                        Text(
-                                            text = "Dano ×2 · Causa ${CombatParser.CHASE_STATE_LABELS[selected.combat.ultimate.causesState]}" +
-                                                if (fx.isNotEmpty()) " · $fx" else "",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                            color = ShinobiTextMuted,
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (selected.combat.chaseDisplayList.isNotEmpty()) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ShinobiBgDeep.copy(alpha = 0.72f),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = "Perseguições Dinâmicas",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ShinobiSky,
-                                        )
-                                        selected.combat.chaseDisplayList.forEach { ch ->
-                                            Text(
-                                                text = buildAnnotatedString {
-                                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
-                                                        append(ch.name)
-                                                    }
-                                                    append(" — Requer ${ch.requiresLabels.joinToString(" / ")} → Causa ${ch.causesLabel}")
-                                                    if (ch.effects.isNotEmpty()) {
-                                                        append(" · ${ch.effects.joinToString(", ")}")
-                                                    }
-                                                },
-                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                                color = ShinobiTextMuted,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (showcaseWide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        ArtBox(Modifier.size(width = 220.dp, height = 240.dp))
-                        IdentityAndSkills(Modifier.weight(1f))
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        ArtBox(Modifier.fillMaxWidth().height(185.dp))
-                        IdentityAndSkills(Modifier.fillMaxWidth())
-                    }
-                }
-
-                // Detected roles + compact idle sprite
-                if (selected.previewArtRef != null && selected.previewIdleSheetRef != null) {
-                    val rolesList = listOfNotNull(
-                        selected.roles.idle?.let { "idle" },
-                        selected.roles.move?.let { "move" },
-                        selected.roles.attack?.let { "attack" },
-                        if (selected.roles.skills.isNotEmpty()) "${selected.roles.skills.size} skill(s)" else null,
-                        selected.roles.ultimate?.let { "ultimate" },
-                        selected.roles.chase?.let { "chase" },
-                        selected.roles.hurt?.let { "hurt" },
-                        selected.roles.die?.let { "die" },
-                        selected.roles.win?.let { "win" },
-                    ).joinToString(" · ")
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(width = 1.dp, color = ShinobiBorder.copy(alpha = 0.7f), shape = RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Papéis detectados: $rolesList",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                            color = ShinobiTextMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SpritePreview(
-                            ninja = selected,
-                            viewModel = viewModel,
-                            heightDp = 68.dp,
-                        )
-                    }
+                Text(
+                    text = ninja.name,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, lineHeight = 22.sp),
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InfoChip(text = ninja.combat.natureLabel, color = accent)
+                    InfoChip(text = ninja.combat.roleLabel, color = ShinobiTextSecondary)
                 }
             }
         }
@@ -611,272 +541,483 @@ private fun ShowcasePanel(
 }
 
 @Composable
-private fun RosterAndConfirmPanel(
+private fun NinjaArt(
+    ninja: NinjaRosterEntry,
+    viewModel: ShinobiViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val artBmp = rememberResourceBitmap(ninja.previewArtRef, viewModel, maxDim = 1024)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (artBmp != null) {
+            Image(
+                bitmap = artBmp,
+                contentDescription = ninja.name,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.BottomCenter,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            SpritePreview(ninja = ninja, viewModel = viewModel, heightDp = 170.dp)
+        }
+    }
+}
+
+@Composable
+private fun FullArtViewer(
+    ninja: NinjaRosterEntry,
+    viewModel: ShinobiViewModel,
+    onClose: () -> Unit,
+) {
+    BackHandler { onClose() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.94f))
+            .clickable { onClose() }
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(8.dp),
+    ) {
+        NinjaArt(ninja = ninja, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+        Text(
+            text = "${ninja.name} · toque para fechar",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .background(Color.Black.copy(alpha = 0.7f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun InfoChip(text: String, color: Color) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+        fontWeight = FontWeight.Bold,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.6f))
+            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+private enum class InfoTab(val label: String) {
+    SKILLS("Técnicas"),
+    CHASES("Combos"),
+    PASSIVES("Passivas"),
+}
+
+/** Ficha do ninja: atributos, abas de informação e o botão de confirmação sempre visível. */
+@Composable
+private fun InfoPanel(
+    ninja: NinjaRosterEntry?,
     roster: List<NinjaRosterEntry>,
-    selected: NinjaRosterEntry?,
-    picks: List<NinjaRosterEntry>,
-    firstTeam: List<NinjaRosterEntry>,
-    step: Int,
-    isSquad: Boolean,
-    teamCount: Int,
-    maxCopies: Int,
-    loadingMatch: Boolean,
+    accent: Color,
     loadError: String?,
     confirmLabel: String,
     confirmDisabled: Boolean,
-    isWide: Boolean,
     viewModel: ShinobiViewModel,
-    onSelectNinja: (NinjaRosterEntry) -> Unit,
-    onRemovePick: (Int) -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        val gridMod = if (isWide) {
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        } else {
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 210.dp)
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(if (isWide) 3 else 4),
-            modifier = gridMod,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(roster, key = { it.id }) { n ->
-                val isSelected = selected?.id == n.id
-                val isFirst = !isSquad && step == 1 && firstTeam.firstOrNull()?.id == n.id
-                val pickedCount = picks.count { it.id == n.id }
-                val faceBmp = rememberResourceBitmap(n.previewFaceRef, viewModel, maxDim = 256)
+    var tab by remember { mutableStateOf(InfoTab.SKILLS) }
 
-                Box(
-                    modifier = Modifier
-                        .aspectRatio(1f)
-                        .scale(if (isSelected) 1.02f else 1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ShinobiSurfaceElevated)
-                        .border(
-                            width = 2.dp,
-                            color = if (isSelected) ShinobiAmber else ShinobiBorderLight,
-                            shape = RoundedCornerShape(12.dp),
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(ShinobiSurface.copy(alpha = 0.94f))
+            .border(1.dp, ShinobiBorderLight, RoundedCornerShape(16.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (ninja != null) {
+            val kit = ninja.combat
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                // barras proporcionais ao maior valor entre os ninjas disponíveis
+                StatTile("VIDA", "${kit.displayHp}", kit.displayHp, roster.maxOfOrNull { it.combat.displayHp }, ShinobiEmerald, Modifier.weight(1f))
+                StatTile("ATAQUE", "${kit.displayAtk}", kit.displayAtk, roster.maxOfOrNull { it.combat.displayAtk }, ShinobiOrange, Modifier.weight(1f))
+                StatTile("DEFESA", "${kit.displayDef}", kit.displayDef, roster.maxOfOrNull { it.combat.displayDef }, ShinobiSky, Modifier.weight(1f))
+                val crit = (kit.critChance * 100f).roundToInt()
+                val bestCrit = roster.maxOfOrNull { (it.combat.critChance * 100f).roundToInt() }
+                StatTile("CRÍTICO", "$crit%", crit, bestCrit, ShinobiAmberLight, Modifier.weight(1f))
+            }
+
+            val tabs = InfoTab.values().filter { it != InfoTab.PASSIVES || kit.passiveDisplayList.isNotEmpty() }
+            val activeTab = if (tab in tabs) tab else InfoTab.SKILLS
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ShinobiBgDeep)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                tabs.forEach { item ->
+                    val on = item == activeTab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .testTag("info_tab_${item.name.lowercase()}")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (on) ShinobiAmber else Color.Transparent)
+                            .clickable { tab = item },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (item == InfoTab.CHASES) "${item.label} (${kit.chaseDisplayList.size})" else item.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = if (on) ShinobiBgDeep else ShinobiTextSecondary,
+                            maxLines = 1,
                         )
-                        .testTag("ninja_card_${n.id}")
-                        .clickable(enabled = !loadingMatch) { onSelectNinja(n) },
+                    }
+                }
+            }
+
+            // cada ninja e cada aba começam do topo da rolagem
+            key(ninja.id, activeTab) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    when (activeTab) {
+                        InfoTab.SKILLS -> SkillCards(ninja, accent, viewModel)
+                        InfoTab.CHASES -> ChaseCards(kit)
+                        InfoTab.PASSIVES -> PassiveCards(kit)
+                    }
+                }
+            }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+
+        if (!loadError.isNullOrBlank()) {
+            Text(
+                text = loadError,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                color = Color(0xFFFECDD3),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ShinobiRose.copy(alpha = 0.18f))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("select_confirm_button")
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = if (confirmDisabled) {
+                            listOf(ShinobiAmber.copy(alpha = 0.42f), ShinobiOrange.copy(alpha = 0.42f))
+                        } else {
+                            listOf(ShinobiAmber, ShinobiOrange)
+                        }
+                    )
+                )
+                .clickable(enabled = !confirmDisabled) { onConfirm() }
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = confirmLabel,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                color = ShinobiBgDeep,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    amount: Int,
+    best: Int?,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val fraction = (amount.toFloat() / (best ?: amount).coerceAtLeast(1)).coerceIn(0f, 1f)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(ShinobiBgDeep)
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+            color = ShinobiTextMuted,
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+            fontWeight = FontWeight.Black,
+            color = Color.White,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(ShinobiBorder),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction)
+                    .background(color),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkillCards(
+    ninja: NinjaRosterEntry,
+    accent: Color,
+    viewModel: ShinobiViewModel,
+) {
+    val kit = ninja.combat
+    val ultIcon = rememberResourceBitmap(ninja.previewIcoRef, viewModel, maxDim = 192)
+    val actions = buildList {
+        add(kit.attack)
+        if (kit.hasDistinctSkill) add(kit.skill)
+        add(kit.ultimate)
+    }
+    actions.forEach { action ->
+        val isUlt = action.slot == ActionChoice.ULTIMATE
+        // mesma escala de chakra exibida no HUD da batalha (0 a 1000)
+        val cost = if (action.chakraCost > 0) "Chakra ${action.chakraCost * 10}" else "Sem custo"
+        val details = buildList {
+            add("Provoca ${CombatParser.CHASE_STATE_LABELS[action.causesState] ?: "Queda"}")
+            if (action.statusEffects.isNotEmpty()) {
+                add(action.statusEffects.joinToString(", ") { it.label })
+            }
+        }.joinToString(" · ")
+
+        DetailCard(
+            tag = action.slotLabel,
+            tagColor = if (isUlt) ShinobiAmberLight else accent,
+            trailing = cost,
+            title = action.name,
+            body = action.description,
+            footer = details,
+            icon = if (isUlt) ultIcon else null,
+            highlight = isUlt,
+        )
+    }
+}
+
+@Composable
+private fun ChaseCards(kit: DynamicCombatKit) {
+    if (kit.chaseDisplayList.isEmpty()) {
+        Text(
+            text = "Este ninja não tem perseguições.",
+            style = MaterialTheme.typography.labelMedium,
+            color = ShinobiTextMuted,
+        )
+        return
+    }
+    Text(
+        text = "Entram em combo quando o alvo está no estado indicado.",
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+        color = ShinobiTextMuted,
+    )
+    kit.chaseDisplayList.forEach { chase ->
+        DetailCard(
+            tag = "Perseguição",
+            tagColor = ShinobiSky,
+            trailing = null,
+            title = chase.name,
+            body = "Ativa em: ${chase.requiresLabels.joinToString(" ou ")}",
+            footer = buildList {
+                add("Provoca ${chase.causesLabel}")
+                if (chase.effects.isNotEmpty()) add(chase.effects.joinToString(", "))
+            }.joinToString(" · "),
+        )
+    }
+}
+
+@Composable
+private fun PassiveCards(kit: DynamicCombatKit) {
+    Text(
+        text = "Texto da ficha original. A batalha ainda não aplica os efeitos passivos; " +
+            "só as perseguições listadas em Combos.",
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+        color = ShinobiTextMuted,
+    )
+    kit.passiveDisplayList.forEach { passive ->
+        DetailCard(
+            tag = passive.slotLabel,
+            tagColor = ShinobiTextSecondary,
+            trailing = null,
+            title = passive.name,
+            body = passive.desc.orEmpty(),
+            footer = null,
+        )
+    }
+}
+
+@Composable
+private fun DetailCard(
+    tag: String,
+    tagColor: Color,
+    trailing: String?,
+    title: String,
+    body: String,
+    footer: String?,
+    icon: ImageBitmap? = null,
+    highlight: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ShinobiSurfaceElevated)
+            .border(
+                width = 1.dp,
+                color = if (highlight) ShinobiAmber.copy(alpha = 0.65f) else ShinobiBorderLight,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, ShinobiAmberLight, CircleShape),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tag.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = tagColor,
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            }
+            if (trailing != null) {
+                Text(
+                    text = trailing,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = ShinobiSky,
+                )
+            }
+        }
+        if (body.isNotBlank()) {
+            Text(
+                text = body,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                color = ShinobiTextSecondary,
+            )
+        }
+        if (!footer.isNullOrBlank()) {
+            Text(
+                text = footer,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = ShinobiAmberLight,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SquadSlots(
+    teamCount: Int,
+    picks: List<NinjaRosterEntry>,
+    enabled: Boolean,
+    viewModel: ShinobiViewModel,
+    onRemovePick: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        repeat(teamCount) { slot ->
+            val pick = picks.getOrNull(slot)
+            val faceBmp = rememberResourceBitmap(pick?.previewFaceRef, viewModel, maxDim = 160)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .testTag("squad_slot_$slot")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ShinobiSurface.copy(alpha = if (pick != null) 1f else 0.5f))
+                    .border(
+                        1.dp,
+                        if (pick != null) ShinobiAmber else ShinobiBorderLight,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .clickable(enabled = pick != null && enabled) { onRemovePick(slot) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (pick == null) {
+                    Text(
+                        text = "${slot + 1}º ninja",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                        color = ShinobiTextMuted,
+                    )
+                } else {
                     if (faceBmp != null) {
                         Image(
                             bitmap = faceBmp,
-                            contentDescription = n.name,
+                            contentDescription = pick.name,
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = n.name.take(2).uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ShinobiTextMuted,
-                            )
-                        }
                     }
-
-                    if (isSquad && pickedCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(ShinobiAmber)
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text(
-                                text = if (pickedCount > 1) "×$pickedCount" else "NO TIME",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = ShinobiBgDeep,
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                                )
-                            )
-                            .padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 5.dp),
-                    ) {
-                        Column {
-                            Text(
-                                text = n.name.split(" ").first(),
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (isFirst) {
-                                Text(
-                                    text = "P1",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = ShinobiAmberLight,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!loadError.isNullOrBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = ShinobiRose.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, ShinobiRose.copy(alpha = 0.45f)),
-            ) {
-                Text(
-                    text = loadError,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFFECDD3),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        if (isSquad) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    repeat(teamCount) { slot ->
-                        val pick = picks.getOrNull(slot)
-                        val faceBmp = pick?.let { rememberResourceBitmap(it.previewFaceRef, viewModel, maxDim = 160) }
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .testTag("squad_slot_$slot")
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = pick != null && !loadingMatch) { onRemovePick(slot) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (pick != null) ShinobiSurface else ShinobiSurface.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, if (pick != null) ShinobiAmber.copy(alpha = 0.7f) else ShinobiBorderLight),
-                        ) {
-                            if (pick != null) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (faceBmp != null) {
-                                        Image(
-                                            bitmap = faceBmp,
-                                            contentDescription = pick.name,
-                                            contentScale = ContentScale.Crop,
-                                            alignment = Alignment.TopCenter,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = pick.name.split(" ").first(),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "✕ remover",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                            color = ShinobiTextMuted,
-                                        )
-                                    }
-                                }
-                            } else {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "${slot + 1}º ninja",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ShinobiTextMuted,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = "A ordem define os turnos e a prioridade na perseguição." +
-                        if (maxCopies > 1) " Há poucos ninjas, então é permitido repetir." else "",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
-                    color = ShinobiTextMuted,
-                )
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .testTag("select_confirm_button")
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = !confirmDisabled) { onConfirm() },
-            shape = RoundedCornerShape(12.dp),
-            color = Color.Transparent,
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = if (confirmDisabled) {
-                                listOf(ShinobiAmber.copy(alpha = 0.42f), ShinobiOrange.copy(alpha = 0.42f))
-                            } else {
-                                listOf(ShinobiAmber, ShinobiOrange)
-                            }
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (loadingMatch) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = ShinobiBgDeep,
-                        )
-                        Text(
-                            text = "Carregando sprites e efeitos...",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                            color = ShinobiBgDeep,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                } else {
                     Text(
-                        text = confirmLabel,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                        color = ShinobiBgDeep,
+                        text = "${slot + 1}º ✕",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .background(Color.Black.copy(alpha = 0.75f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                 }
             }

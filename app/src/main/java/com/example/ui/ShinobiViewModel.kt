@@ -16,12 +16,15 @@ import com.example.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val MIN_LOADING_MS = 1200L
 
 data class ShinobiAppUiState(
     val screen: GameScreen = GameScreen.MENU,
@@ -37,6 +40,8 @@ data class ShinobiAppUiState(
     val importWarnings: List<String> = emptyList(),
     val repoStatus: String? = null,
     val loadingMatch: Boolean = false,
+    /** Andamento do carregamento da partida, de 0 a 1. */
+    val loadProgress: Float = 0f,
     val loadError: String? = null,
     val matchTeams: Pair<List<LoadedNinjaRuntime>, List<LoadedNinjaRuntime>>? = null,
     val matchKey: Int = 0,
@@ -166,15 +171,29 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     fun confirmTeams(team0: List<NinjaRosterEntry>, team1: List<NinjaRosterEntry>) {
         if (_uiState.value.loadingMatch) return
         viewModelScope.launch {
-            _uiState.update { it.copy(loadingMatch = true, loadError = null) }
+            _uiState.update { it.copy(loadingMatch = true, loadProgress = 0f, loadError = null) }
+            val startedAt = System.currentTimeMillis()
             disposeActiveRuntimes()
             try {
                 val unique = LinkedHashMap<String, NinjaRosterEntry>()
                 (team0 + team1).forEach { unique[it.id] = it }
 
+                // cada ninja informa o próprio andamento; a barra mostra a média
+                val parts = FloatArray(unique.size)
+                fun report(slot: Int, fraction: Float) {
+                    val total = synchronized(parts) {
+                        parts[slot] = fraction
+                        parts.sum() / parts.size
+                    }
+                    _uiState.update { it.copy(loadProgress = maxOf(it.loadProgress, total * 0.98f)) }
+                }
+
                 val loadedList = withContext(Dispatchers.IO) {
-                    unique.values.map { entry ->
-                        async { loader.loadNinjaForBattle(entry) }
+                    unique.values.mapIndexed { slot, entry ->
+                        async {
+                            loader.loadNinjaForBattle(entry) { report(slot, it) }
+                                .also { report(slot, 1f) }
+                        }
                     }.awaitAll()
                 }
                 val byId = loadedList.associateBy { it.entry.id }
@@ -182,6 +201,9 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                 val rTeam1 = team1.map { byId.getValue(it.id) }
 
                 activeRuntimes.addAll(loadedList)
+                // evita que a tela pisque quando o carregamento é muito rápido
+                _uiState.update { it.copy(loadProgress = 1f) }
+                delay(maxOf(350L, MIN_LOADING_MS - (System.currentTimeMillis() - startedAt)))
                 _uiState.update {
                     it.copy(
                         loadingMatch = false,

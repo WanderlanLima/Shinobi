@@ -800,17 +800,31 @@ class NinjaLoader(
         }
     }
 
-    suspend fun loadNinjaForBattle(entry: NinjaRosterEntry): LoadedNinjaRuntime = withContext(Dispatchers.IO) {
+    /** Conta os arquivos já processados para alimentar a barra de carregamento. */
+    private class LoadSteps(private val total: Int, private val onProgress: (Float) -> Unit) {
+        private var done = 0
+
+        /** Chamado antes de cada arquivo: informa a fração concluída até aqui. */
+        fun next() {
+            onProgress((done.toFloat() / max(1, total)).coerceIn(0f, 1f))
+            done++
+        }
+    }
+
+    suspend fun loadNinjaForBattle(
+        entry: NinjaRosterEntry,
+        onProgress: (Float) -> Unit = {},
+    ): LoadedNinjaRuntime = withContext(Dispatchers.IO) {
         if (entry.source == NinjaSourceType.BUILTIN) {
             return@withContext loadBuiltinRuntime(entry)
         }
         if (entry.source == NinjaSourceType.REPO) {
-            return@withContext loadRepoRuntime(entry)
+            return@withContext loadRepoRuntime(entry, onProgress)
         }
         val record = storage.getImportedNinjaRecord(entry.id)
             ?: throw IllegalStateException("Ninja importado \"${entry.name}\" não encontrado.")
         if (record.source == NinjaSourceType.IMPORTED_PHASER) {
-            loadImportedPhaserRuntime(entry, record)
+            loadImportedPhaserRuntime(entry, record, onProgress)
         } else {
             loadImportedLegacyRuntime(entry, record)
         }
@@ -980,7 +994,10 @@ class NinjaLoader(
         )
     }
 
-    private fun loadRepoRuntime(entry: NinjaRosterEntry): LoadedNinjaRuntime {
+    private fun loadRepoRuntime(
+        entry: NinjaRosterEntry,
+        onProgress: (Float) -> Unit,
+    ): LoadedNinjaRuntime {
         val charBase = entry.basePathOrUrl ?: throw IllegalStateException("Caminho inválido para ${entry.name}")
         val isRemote = entry.isRemoteRepo
         val manifestRef = entry.manifestRef ?: makeRef(charBase, "character.json", isRemote, false)
@@ -991,8 +1008,15 @@ class NinjaLoader(
         val bitmapsToRecycle = mutableListOf<Bitmap>()
         val loadedSounds = mutableListOf<Int>()
 
+        val steps = LoadSteps(
+            manifest.animations.size + manifest.effects.size +
+                manifest.legacySpineEffects.size + manifest.audio.size,
+            onProgress,
+        )
+
         val animations = LinkedHashMap<String, CompiledAnimation>()
         for (animDef in manifest.animations) {
+            steps.next()
             val animJson = readJson(makeRef(charBase, animDef.jsonFile, isRemote, false)) ?: continue
             val baseDir = if (animDef.jsonFile.contains('/')) animDef.jsonFile.substringBeforeLast('/') else ""
             val compiled = SpriteAnimator.parseSpritesheetJson(animJson, animDef.slug, baseDir, animDef.imageFiles, 1f)
@@ -1009,6 +1033,7 @@ class NinjaLoader(
 
         val effects = LinkedHashMap<String, CompiledAnimation>()
         for (effDef in manifest.effects) {
+            steps.next()
             val effJson = readJson(makeRef(charBase, effDef.jsonFile, isRemote, false)) ?: continue
             val baseDir = if (effDef.jsonFile.contains('/')) effDef.jsonFile.substringBeforeLast('/') else ""
             val compiled = SpriteAnimator.parseSpritesheetJson(effJson, effDef.animSlug, baseDir, effDef.imageFiles, 1f)
@@ -1026,6 +1051,7 @@ class NinjaLoader(
 
         val legacySpineEffects = LinkedHashMap<String, LegacySpineData>()
         for (spDef in manifest.legacySpineEffects) {
+            steps.next()
             val spineJson = readJson(makeRef(charBase, spDef.jsonFile, isRemote, false)) ?: continue
             val atlasText = readText(makeRef(charBase, spDef.atlasFile, isRemote, false)) ?: continue
             val parsed = parseRawSpineAtlasAndJson(spineJson, atlasText) ?: continue
@@ -1046,6 +1072,7 @@ class NinjaLoader(
 
         val soundIds = LinkedHashMap<String, Int>()
         for (aud in manifest.audio) {
+            steps.next()
             val ref = makeRef(charBase, aud.file, isRemote, false)
             val sid = when (ref) {
                 is ResourceRef.BundledAsset -> audioEngine.loadFromAsset(ref.assetPath)
@@ -1095,6 +1122,7 @@ class NinjaLoader(
     private fun loadImportedPhaserRuntime(
         entry: NinjaRosterEntry,
         record: StoredImportedNinjaRecord,
+        onProgress: (Float) -> Unit,
     ): LoadedNinjaRuntime {
         val manifestFile = record.manifestRelPath?.let { File(record.rootDir, it) }
             ?: throw IllegalStateException("Manifesto ausente para ${entry.name}")
@@ -1111,8 +1139,15 @@ class NinjaLoader(
             }
         }
 
+        val steps = LoadSteps(
+            manifest.animations.size + manifest.effects.size +
+                manifest.legacySpineEffects.size + manifest.audio.size,
+            onProgress,
+        )
+
         val animations = LinkedHashMap<String, CompiledAnimation>()
         for (animDef in manifest.animations) {
+            steps.next()
             val jf = resolveLocal(animDef.jsonFile) ?: continue
             val json = JSONObject(jf.readText())
             val baseDir = if (animDef.jsonFile.contains('/')) animDef.jsonFile.substringBeforeLast('/') else ""
@@ -1134,6 +1169,7 @@ class NinjaLoader(
 
         val effects = LinkedHashMap<String, CompiledAnimation>()
         for (effDef in manifest.effects) {
+            steps.next()
             val jf = resolveLocal(effDef.jsonFile) ?: continue
             val json = JSONObject(jf.readText())
             val baseDir = if (effDef.jsonFile.contains('/')) effDef.jsonFile.substringBeforeLast('/') else ""
@@ -1154,6 +1190,7 @@ class NinjaLoader(
 
         val legacySpineEffects = LinkedHashMap<String, LegacySpineData>()
         for (spDef in manifest.legacySpineEffects) {
+            steps.next()
             val jf = resolveLocal(spDef.jsonFile) ?: continue
             val af = resolveLocal(spDef.atlasFile) ?: continue
             val parsed = parseRawSpineAtlasAndJson(JSONObject(jf.readText()), af.readText()) ?: continue
@@ -1176,6 +1213,7 @@ class NinjaLoader(
 
         val soundIds = LinkedHashMap<String, Int>()
         for (aud in manifest.audio) {
+            steps.next()
             val f = resolveLocal(aud.file) ?: continue
             val sid = audioEngine.loadFromFile(f.absolutePath)
             if (sid != null && sid > 0) {

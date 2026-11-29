@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.GameScreen
 import com.example.ui.BattleScreen
 import com.example.ui.ImportModal
+import com.example.ui.LoadingScreen
 import com.example.ui.MenuScreen
 import com.example.ui.SelectScreen
 import com.example.ui.ShinobiViewModel
@@ -22,6 +26,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hideSystemBars()
         setContent {
             ShinobiArtilleryTheme {
                 val vm: ShinobiViewModel = viewModel()
@@ -74,8 +79,27 @@ class MainActivity : ComponentActivity() {
                         viewModel = vm,
                         onClose = vm::closeImportModal,
                     )
+
+                    // por último, para cobrir toda a tela enquanto a partida carrega
+                    if (uiState.loadingMatch) {
+                        LoadingScreen(progress = uiState.loadProgress)
+                    }
                 }
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // o sistema volta a exibir as barras ao retornar de diálogos e do seletor de arquivos
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** Tela cheia: as barras reaparecem por alguns instantes ao deslizar a partir da borda. */
+    private fun hideSystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 }

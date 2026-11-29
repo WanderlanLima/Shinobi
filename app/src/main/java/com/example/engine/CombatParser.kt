@@ -543,6 +543,13 @@ object CombatParser {
             skillDisplayList = skillDisplayList,
             chaseDisplayList = chaseDisplayList,
             hasDistinctSkill = hasDistinctSkill,
+            passiveDisplayList = passives.filter { it.name.isNotBlank() }.map {
+                SkillDisplayItem(
+                    slotLabel = it.slotLabel ?: "Passiva",
+                    name = it.name,
+                    desc = it.descShort ?: it.descPlain,
+                )
+            },
         )
     }
 }
