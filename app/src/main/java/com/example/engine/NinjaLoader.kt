@@ -369,6 +369,7 @@ class NinjaLoader(
                 causesChaseStates = strs(o.optJSONArray("causesChaseStates")),
                 chaseTriggers = strs(o.optJSONArray("chaseTriggers")),
                 appliedEffects = strs(o.optJSONArray("appliedEffects")),
+                iconFile = o.optString("iconFile").takeIf { it.isNotBlank() },
             )
         }
 
@@ -475,7 +476,8 @@ class NinjaLoader(
                 fun findRel(re: Regex) = manifest.files.firstOrNull { re.containsMatchIn(it.lowercase()) }
                 val faceRel = findRel(Regex("^(artes/.*08_avatar|avatar|face|portrait).*\\.(png|webp|jpg|jpeg)$"))
                 val artRel = findRel(Regex("^(artes/.*01_arte_completa|artes/.*02_meio_corpo|art).*\\.(png|webp|jpg|jpeg)$"))
-                val icoRel = findRel(Regex("^(icones_skills/.*(03_|unique|esoter|ogi)|ico).*\\.(png|webp|jpg|jpeg)$"))
+                val iconRefs = SkillIconResolver.resolve(combat, manifest.files)
+                    .mapValues { makeRef(charBase, it.value, isRemote, false) }
 
                 byId[manifest.id] = NinjaRosterEntry(
                     id = manifest.id,
@@ -486,7 +488,8 @@ class NinjaLoader(
                     roles = roles,
                     previewFaceRef = faceRel?.let { makeRef(charBase, it, isRemote, false) } ?: idleSheetRef,
                     previewArtRef = artRel?.let { makeRef(charBase, it, isRemote, false) },
-                    previewIcoRef = icoRel?.let { makeRef(charBase, it, isRemote, false) },
+                    previewIcoRef = iconRefs[SkillIconResolver.ULTIMATE],
+                    skillIconRefs = iconRefs,
                     previewIdleSheetRef = idleSheetRef,
                     previewIdleMeta = idleMeta,
                     basePathOrUrl = charBase,
@@ -548,6 +551,10 @@ class NinjaLoader(
         }
 
         fun localRef(rel: String?) = rel?.let { File(rec.rootDir, it) }?.takeIf { it.exists() }?.let { ResourceRef.LocalFile(it.absolutePath) }
+        val savedFiles = rec.rootDir.walkTopDown().filter { it.isFile }
+            .map { it.relativeTo(rec.rootDir).invariantSeparatorsPath }.toList()
+        val iconRefs: Map<String, ResourceRef> = SkillIconResolver.resolve(combat, savedFiles)
+            .mapValues { ResourceRef.LocalFile(File(rec.rootDir, it.value).absolutePath) }
         return NinjaRosterEntry(
             id = rec.id,
             name = rec.name,
@@ -557,7 +564,8 @@ class NinjaLoader(
             roles = roles,
             previewFaceRef = localRef(rec.previewFaceRel),
             previewArtRef = localRef(rec.previewArtRel),
-            previewIcoRef = localRef(rec.previewIcoRel),
+            previewIcoRef = iconRefs[SkillIconResolver.ULTIMATE],
+            skillIconRefs = iconRefs,
             previewIdleSheetRef = localRef(rec.previewIdleSheetRel),
             previewIdleMeta = idleMeta,
             localStorageDir = rec.rootDir.absolutePath,
@@ -648,6 +656,88 @@ class NinjaLoader(
         for (n in repoEntries) byId[n.id] = n
         for (n in imported) byId[n.id] = n
         return byId.values.toList() to detectedUrl
+    }
+
+    /** Só age quando a imagem não cabe numa textura; senão devolve null. */
+    private fun loadOversizedSheet(sheet: File, json: File, slug: String): CompiledAnimation? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(sheet.absolutePath, bounds)
+        val limit = sheetMaxDim
+        if (bounds.outWidth <= limit && bounds.outHeight <= limit &&
+            4L * bounds.outWidth * bounds.outHeight <= MAX_BITMAP_BYTES
+        ) {
+            return null
+        }
+        val parsed = try {
+            SpriteAnimator.parseSpritesheetJson(
+                json = JSONObject(json.readText()),
+                slug = slug,
+                baseDir = "animacoes/$slug",
+                fallbackImageFiles = listOf(sheet.name),
+                defaultWorldToPixelScale = 1f,
+            )
+        } catch (_: Exception) {
+            return null
+        }
+        // 6 MP por animação (24 MB); metade em aparelhos com pouca memória
+        val budget = if (limit >= MAX_SHEET_DIM) 6L * 1024 * 1024 else 3L * 1024 * 1024
+        return OversizedSheet.load(sheet, parsed, budget)
+    }
+
+    /** Medições já feitas nesta execução, para a revanche carregar sem repetir a conta. */
+    private val scaleFixes = java.util.concurrent.ConcurrentHashMap<String, Float>()
+
+    /** Corrige animações em que o ninja foi reduzido mais do que o arquivo informa. */
+    private fun fixShrunkenAnimations(
+        ninjaId: String,
+        idle: CompiledAnimation?,
+        animations: Collection<CompiledAnimation>,
+    ) {
+        if (idle == null || idle.frames.isEmpty()) return
+        val idleScale = max(0.05f, idle.anchor.worldToPixelScale)
+        val idleSprites by lazy {
+            listOfNotNull(idle.frames.first(), idle.frames[idle.frames.size / 2])
+                .mapNotNull { readSprite(idle, it) }
+        }
+        for (anim in animations) {
+            val declared = anim.anchor.worldToPixelScale / idleScale
+            // só animações exportadas reduzidas, com o ponto dos pés informado
+            if (anim === idle || declared >= 0.97f || !anim.hasExplicitAnchor || anim.frames.isEmpty()) continue
+            val key = "$ninjaId/${anim.slug}/${anim.anchor.worldToPixelScale}/${anim.frames.size}"
+            val factor = scaleFixes[key] ?: try {
+                val count = anim.frames.size
+                val picks = (listOf(0, 1, 2, count / 2) + (count - 6 until count))
+                    .filter { it in 0 until count }.distinct().sorted()
+                val frames = picks.mapNotNull { readSprite(anim, anim.frames[it]) }
+                (ScaleCalibrator.correction(ScaleCalibrator.measure(idleSprites, frames, declared)) ?: 1f)
+                    .also { scaleFixes[key] = it }
+            } catch (_: Exception) {
+                1f
+            } catch (_: OutOfMemoryError) {
+                1f
+            }
+            if (factor != 1f) {
+                anim.anchor = anim.anchor.copy(worldToPixelScale = anim.anchor.worldToPixelScale * factor)
+            }
+        }
+    }
+
+    /** Lê um quadro em tons de cinza, no tamanho original dos pixels da animação. */
+    private fun readSprite(anim: CompiledAnimation, frame: SpriteFrameRect): ScaleCalibrator.Sprite? {
+        if (frame.rotated) return null
+        val page = anim.pages.getOrNull(frame.pageIndex) ?: return null
+        val bitmap = page.bitmap
+        if (bitmap.isRecycled) return null
+        val k = SpriteAnimator.getSheetScale(anim, page)
+        val left = (frame.x * k).roundToInt().coerceIn(0, bitmap.width - 1)
+        val top = (frame.y * k).roundToInt().coerceIn(0, bitmap.height - 1)
+        val width = (frame.w * k).roundToInt().coerceIn(1, bitmap.width - left)
+        val height = (frame.h * k).roundToInt().coerceIn(1, bitmap.height - top)
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, left, top, width, height)
+        val box = frame.spriteSourceSize
+        val gray = ScaleCalibrator.resize(ScaleCalibrator.toGray(pixels, width, height), box.w, box.h)
+        return ScaleCalibrator.Sprite(gray, box.x - anim.anchor.pivotPxX, box.y - anim.anchor.pivotPxY)
     }
 
     private fun computeCharacterScaleFromIdle(
@@ -1099,6 +1189,7 @@ class NinjaLoader(
         val normalizedRoles = CombatParser.normalizeCharacterRoles(manifest.roles, animSlugs)
         val idleAnim = animations[normalizedRoles.idle ?: "idle"] ?: animations.values.firstOrNull()
         val (charWorldScale, bodyHeight, bodyWidth) = computeCharacterScaleFromIdle(idleAnim, manifest.referenceHeightPx)
+        fixShrunkenAnimations(entry.id, idleAnim, animations.values)
 
         return LoadedNinjaRuntime(
             entry = entry,
@@ -1237,6 +1328,7 @@ class NinjaLoader(
         val normalizedRoles = CombatParser.normalizeCharacterRoles(record.roles, animSlugs)
         val idleAnim = animations[normalizedRoles.idle ?: "idle"] ?: animations.values.firstOrNull()
         val (charWorldScale, bodyHeight, bodyWidth) = computeCharacterScaleFromIdle(idleAnim, manifest.referenceHeightPx)
+        fixShrunkenAnimations(entry.id, idleAnim, animations.values)
 
         return LoadedNinjaRuntime(
             entry = entry,
@@ -1289,6 +1381,14 @@ class NinjaLoader(
                 val files = folder.listFiles().orEmpty()
                 val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") } ?: return@forEach
                 val jsonFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.json") }
+                // grades grandes demais são reempacotadas em vez de reduzidas por inteiro
+                val repacked = jsonFile?.let { loadOversizedSheet(sheetFile, it, folder.name) }
+                if (repacked != null) {
+                    repacked.pages.forEach { bitmapsToRecycle.add(it.bitmap) }
+                    animations[folder.name] = repacked
+                    return@forEach
+                }
+
                 val page = decodeSampledBitmap(ResourceRef.LocalFile(sheetFile.absolutePath)) ?: return@forEach
                 bitmapsToRecycle.add(page.bitmap)
 
@@ -1336,6 +1436,7 @@ class NinjaLoader(
             if (!anim.hasExplicitAnchor) SpriteAnimator.calibrateLegacyPivotFromImage(anim)
         }
         val (charWorldScale, bodyHeight, bodyWidth) = computeCharacterScaleFromIdle(idleAnim)
+        fixShrunkenAnimations(entry.id, idleAnim, animations.values)
 
         val particulasDir = File(record.rootDir, "particulas")
         if (particulasDir.exists()) {

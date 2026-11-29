@@ -282,6 +282,7 @@ class ShinobiBattleEngine(
     var camFree = false
     private var camSkyPx = 0f
     private var camZoomBeforeJump: Float? = null
+    private var camZoomBeforeAim: Float? = null
 
     private var moveDir = 0
     private var viewWidthDp = 800f
@@ -581,6 +582,7 @@ class ShinobiBattleEngine(
 
     fun centerCameraOnActive() {
         camFree = false
+        camZoomBeforeAim = null
         camZ = getDefaultZoom()
     }
 
@@ -613,7 +615,7 @@ class ShinobiBattleEngine(
     /** Atualiza a mira a partir do puxão (âncora = onde o polegar encostou), em dp de tela. */
     fun updateSlingshotDp(anchorX: Float, anchorY: Float, x: Float, y: Float) {
         if (!canAim()) return
-        if (sling == null) camFree = false // traz o ninja ativo de volta à tela
+        if (sling == null) camFree = false // a câmera passa a enquadrar atirador e alvos
         sling = SlingGuide(anchorX, anchorY, x, y)
         val pull = SlingshotAim.pull(anchorX, anchorY, x, y, SlingshotAim.maxPullDp(viewHeightDp))
         // Com puxão quase nulo o ângulo é ruído: não vira o ninja
@@ -646,6 +648,7 @@ class ShinobiBattleEngine(
 
     fun setZoom(newZoom: Float) {
         camFree = true
+        camZoomBeforeAim = null
         val minZ = max(viewWidthDp / WORLD_W, viewHeightDp / WORLD_H)
         camZ = newZoom.coerceIn(minZ, 2.6f)
     }
@@ -2102,6 +2105,27 @@ class ShinobiBattleEngine(
             }
         }
 
+        // Mirando: afasta a câmera até caberem o atirador e todos os inimigos vivos
+        val aiming = phase == BattlePhase.AIM && sling != null
+        if (aiming) {
+            val baseZoom = camZoomBeforeAim ?: camZ.also { camZoomBeforeAim = it }
+            val feet = (listOf(active) + fighters.filter { it.team != active.team && it.hp > 0f })
+                .map { it.x to it.y }
+            val frame = AimFraming.fit(feet, viewWidthDp, viewHeightDp, baseZoom, minZ)
+            camZ += (frame.zoom - camZ) * min(1f, dt * 5f)
+            targetCamX = frame.centerX
+            targetCamY = frame.centerY
+        } else if (phase != BattlePhase.FLY) {
+            // o zoom aberto continua durante o voo; depois volta ao que o jogador usava
+            camZoomBeforeAim?.let { previous ->
+                camZ += (previous - camZ) * min(1f, dt * 3.5f)
+                if (abs(previous - camZ) < 0.01f) {
+                    camZ = previous
+                    camZoomBeforeAim = null
+                }
+            }
+        }
+
         // Animations with high jumps zoom out so the ninja never leaves the screen
         val jumper = fighters.firstOrNull { f ->
             f.hp > 0 && (getFighterAnim(f)?.anchor?.cameraHeadroomPx ?: 0f) > 0f
@@ -2113,7 +2137,8 @@ class ShinobiBattleEngine(
                 max(0.05f, anchor.worldToPixelScale)
             val viewTop = jumper.y - headroom
             val viewBottom = jumper.y + 75f
-            if (camZoomBeforeJump == null) camZoomBeforeJump = camZ
+            if (camZoomBeforeJump == null) camZoomBeforeJump = camZoomBeforeAim ?: camZ
+            camZoomBeforeAim = null
             val zoomBase = camZoomBeforeJump!!
             val fitZ = max(minZ, min(zoomBase, viewHeightDp / max(1f, viewBottom - viewTop)))
             camZ += (fitZ - camZ) * min(1f, dt * 7f)
@@ -2228,6 +2253,15 @@ class ShinobiBattleEngine(
                 canvas.drawOval(f.x - 34f, f.y - 8f, f.x + 34f, f.y + 10f, strokePaint)
             }
 
+            // aura de carga de chakra em quem está na vez
+            val charging = f.index == turnIndex && f.hp > 0f && !f.silhouette &&
+                (phase == BattlePhase.AIM || phase == BattlePhase.AI)
+            val auraColor = CombatParser.NATURE_COLORS_INT[f.runtime.entry.combat.nature]
+                ?: Color.parseColor("#38BDF8")
+            if (charging) {
+                ChakraAura.drawBehind(canvas, f.x, f.y + 2f, f.runtime.bodyHeight, auraColor, nowMs)
+            }
+
             val anim = getFighterAnim(f)
             if (anim != null) {
                 val silColor = when {
@@ -2247,6 +2281,10 @@ class ShinobiBattleEngine(
                     charWorldScale = f.runtime.charWorldScale,
                     silhouetteColor = silColor,
                 )
+            }
+
+            if (charging) {
+                ChakraAura.drawFront(canvas, f.x, f.y + 2f, f.runtime.bodyHeight, auraColor, nowMs)
             }
 
             if (f.shield > 0 && f.hp > 0f) {
@@ -2792,6 +2830,7 @@ class ShinobiBattleEngine(
             faceRef = e.previewFaceRef,
             artRef = e.previewArtRef,
             icoRef = e.previewIcoRef,
+            skillIcoRef = e.skillIconRefs[SkillIconResolver.SKILL],
             nature = e.combat.nature,
             natureLabel = e.combat.natureLabel,
             roleLabel = e.combat.roleLabel,

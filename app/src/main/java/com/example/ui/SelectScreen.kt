@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.CombatParser
+import com.example.engine.SkillIconResolver
 import com.example.engine.TeamPicker
 import com.example.model.*
 import com.example.ui.theme.*
@@ -695,8 +696,8 @@ private fun InfoPanel(
                 ) {
                     when (activeTab) {
                         InfoTab.SKILLS -> SkillCards(ninja, accent, viewModel)
-                        InfoTab.CHASES -> ChaseCards(kit)
-                        InfoTab.PASSIVES -> PassiveCards(kit)
+                        InfoTab.CHASES -> ChaseCards(ninja, viewModel)
+                        InfoTab.PASSIVES -> PassiveCards(ninja, viewModel)
                     }
                 }
             }
@@ -804,13 +805,17 @@ private fun SkillCards(
     viewModel: ShinobiViewModel,
 ) {
     val kit = ninja.combat
-    val ultIcon = rememberResourceBitmap(ninja.previewIcoRef, viewModel, maxDim = 192)
     val actions = buildList {
         add(kit.attack)
         if (kit.hasDistinctSkill) add(kit.skill)
         add(kit.ultimate)
     }
     actions.forEach { action ->
+        val iconKey = when (action.slot) {
+            ActionChoice.ATTACK -> SkillIconResolver.ATTACK
+            ActionChoice.SKILL -> SkillIconResolver.SKILL
+            ActionChoice.ULTIMATE -> SkillIconResolver.ULTIMATE
+        }
         val isUlt = action.slot == ActionChoice.ULTIMATE
         // mesma escala de chakra exibida no HUD da batalha (0 a 1000)
         val cost = if (action.chakraCost > 0) "Chakra ${action.chakraCost * 10}" else "Sem custo"
@@ -828,14 +833,22 @@ private fun SkillCards(
             title = action.name,
             body = action.description,
             footer = details,
-            icon = if (isUlt) ultIcon else null,
+            icon = rememberSkillIcon(ninja, iconKey, viewModel),
             highlight = isUlt,
         )
     }
 }
 
 @Composable
-private fun ChaseCards(kit: DynamicCombatKit) {
+private fun rememberSkillIcon(
+    ninja: NinjaRosterEntry,
+    key: String,
+    viewModel: ShinobiViewModel,
+): ImageBitmap? = rememberResourceBitmap(ninja.skillIconRefs[key], viewModel, maxDim = 192)
+
+@Composable
+private fun ChaseCards(ninja: NinjaRosterEntry, viewModel: ShinobiViewModel) {
+    val kit = ninja.combat
     if (kit.chaseDisplayList.isEmpty()) {
         Text(
             text = "Este ninja não tem perseguições.",
@@ -849,8 +862,9 @@ private fun ChaseCards(kit: DynamicCombatKit) {
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
         color = ShinobiTextMuted,
     )
-    kit.chaseDisplayList.forEach { chase ->
+    kit.chaseDisplayList.forEachIndexed { index, chase ->
         DetailCard(
+            icon = rememberSkillIcon(ninja, SkillIconResolver.chaseKey(index), viewModel),
             tag = "Perseguição",
             tagColor = ShinobiSky,
             trailing = null,
@@ -865,15 +879,17 @@ private fun ChaseCards(kit: DynamicCombatKit) {
 }
 
 @Composable
-private fun PassiveCards(kit: DynamicCombatKit) {
+private fun PassiveCards(ninja: NinjaRosterEntry, viewModel: ShinobiViewModel) {
+    val kit = ninja.combat
     Text(
         text = "Texto da ficha original. A batalha ainda não aplica os efeitos passivos; " +
             "só as perseguições listadas em Combos.",
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
         color = ShinobiTextMuted,
     )
-    kit.passiveDisplayList.forEach { passive ->
+    kit.passiveDisplayList.forEachIndexed { index, passive ->
         DetailCard(
+            icon = rememberSkillIcon(ninja, SkillIconResolver.passiveKey(index), viewModel),
             tag = passive.slotLabel,
             tagColor = ShinobiTextSecondary,
             trailing = null,
