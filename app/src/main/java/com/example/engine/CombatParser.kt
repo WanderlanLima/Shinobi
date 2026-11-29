@@ -395,6 +395,7 @@ object CombatParser {
             damageMultiplier = 1.0f,
             chakraCost = 0,
             animSlug = attackAnimSlug,
+            iconFile = rawAttack?.iconFile,
         )
         val skillSpec = ActionSkillSpec(
             slot = ActionChoice.SKILL,
@@ -406,6 +407,7 @@ object CombatParser {
             damageMultiplier = 1.38f,
             chakraCost = 40,
             animSlug = distinctSkillSlug ?: attackAnimSlug,
+            iconFile = rawSkill?.iconFile,
         )
         val ultSpec = ActionSkillSpec(
             slot = ActionChoice.ULTIMATE,
@@ -417,6 +419,7 @@ object CombatParser {
             damageMultiplier = 2.05f,
             chakraCost = 100,
             animSlug = ultAnimSlug,
+            iconFile = rawUlt?.iconFile,
         )
 
         val chasers = mutableListOf<ChaseSkillSpec>()
@@ -436,6 +439,7 @@ object CombatParser {
             applied: List<String>,
             desc: String?,
             animKey: String?,
+            iconFile: String?,
         ) {
             val reqs = reqRaw.mapNotNull { normalizeChaseState(it) }
             if (reqs.isEmpty()) return
@@ -454,6 +458,7 @@ object CombatParser {
                     requiresStates = reqs,
                     causesState = causes,
                     statusEffects = parseStatusEffects(applied, desc),
+                    iconFile = iconFile,
                     animSlug = slotMatchedAnim ?: chaseAnimSlugs.getOrNull(idx) ?: chaseAnimSlugs.firstOrNull() ?: roles.chase ?: roles.attack,
                 )
             )
@@ -469,6 +474,7 @@ object CombatParser {
                 applied = ch.appliedEffects,
                 desc = skRef?.descPlain,
                 animKey = skRef?.animKey,
+                iconFile = skRef?.iconFile,
             )
         }
         for ((slot, sk) in skillsMap) {
@@ -481,6 +487,7 @@ object CombatParser {
                     applied = sk.appliedEffects,
                     desc = sk.descPlain,
                     animKey = sk.animKey,
+                    iconFile = sk.iconFile,
                 )
             }
         }
@@ -494,6 +501,7 @@ object CombatParser {
                     applied = p.appliedEffects,
                     desc = p.descPlain,
                     animKey = p.animKey,
+                    iconFile = p.iconFile,
                 )
             }
         }
@@ -548,6 +556,7 @@ object CombatParser {
                     slotLabel = it.slotLabel ?: "Passiva",
                     name = it.name,
                     desc = it.descShort ?: it.descPlain,
+                    iconFile = it.iconFile,
                 )
             },
         )
