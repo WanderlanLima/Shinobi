@@ -698,27 +698,64 @@ class NinjaLoader(
             decoded.forEach { it.bitmap.recycle() }
             return null
         }
-        for ((i, name) in pageNames.withIndex()) {
-            val page = decodeSampledBitmap(ResourceRef.LocalFile(File(folder, name).absolutePath)) ?: return fail()
-            val size = textures?.optJSONObject(i)?.optJSONObject("size")
-            val natW = size?.optInt("w", 0)?.takeIf { rebuilt && it > 0 }
-            val natH = size?.optInt("h", 0)?.takeIf { rebuilt && it > 0 }
-            decoded.add(if (natW != null && natH != null) page.copy(naturalWidth = natW, naturalHeight = natH) else page)
+        if (!rebuilt) {
+            for (name in pageNames) {
+                val page = decodeSampledBitmap(ResourceRef.LocalFile(File(folder, name).absolutePath)) ?: return fail()
+                decoded.add(page)
+            }
+            return decoded
         }
-        if (!rebuilt) return decoded
+        // páginas remontadas: lê o tamanho de cada PNG (cabeçalho), divide o orçamento pela área
+        val files = pageNames.map { File(folder, it) }
+        val dims = files.map { pngDims(it) ?: return null }
         val budget = when {
             sheetMaxDim < MAX_SHEET_DIM -> REBUILT_PIXEL_BUDGET_LOW_MEMORY
             chase -> REBUILT_CHASE_PIXEL_BUDGET
             else -> REBUILT_PIXEL_BUDGET
         }
-        val total = decoded.sumOf { it.bitmap.width.toLong() * it.bitmap.height }
-        if (total <= budget) return decoded
-        val factor = sqrt(budget.toDouble() / total).toFloat()
-        return try {
-            decoded.map { page -> page.copy(bitmap = downscaleFiltered(page.bitmap, factor)) }
-        } catch (_: OutOfMemoryError) {
-            fail()
+        val totalPx = dims.sumOf { it.first.toLong() * it.second }
+        for ((i, file) in files.withIndex()) {
+            val (w, h) = dims[i]
+            val pageBudget = if (totalPx <= budget) Long.MAX_VALUE else budget * (w.toLong() * h) / totalPx
+            val page = decodeWithinBudget(file, w, h, pageBudget) ?: return fail()
+            val size = textures?.optJSONObject(i)?.optJSONObject("size")
+            val natW = size?.optInt("w", 0)?.takeIf { it > 0 } ?: w
+            val natH = size?.optInt("h", 0)?.takeIf { it > 0 } ?: h
+            decoded.add(page.copy(naturalWidth = natW, naturalHeight = natH))
         }
+        return decoded
+    }
+
+    /** Largura e altura de um PNG lidas do cabeçalho. */
+    private fun pngDims(file: File): Pair<Int, Int>? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+    }
+
+    /**
+     * Decodifica a página já na menor escala por potência de 2 que ainda cabe no orçamento e
+     * termina a redução com filtragem. Não decodifica o PNG inteiro para depois reduzir.
+     */
+    private fun decodeWithinBudget(file: File, w: Int, h: Int, maxPixels: Long): LoadedBitmapPage? {
+        if (w.toLong() * h <= maxPixels) {
+            return decodeSampledBitmap(ResourceRef.LocalFile(file.absolutePath))
+        }
+        var sample = 1
+        while ((w / (sample * 2)).toLong() * (h / (sample * 2)) >= maxPixels) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPremultiplied = true
+        }
+        val raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        val actual = raw.width.toLong() * raw.height
+        val bitmap = if (actual > maxPixels) {
+            downscaleFiltered(raw, sqrt(maxPixels.toDouble() / actual).toFloat())
+        } else {
+            raw
+        }
+        return LoadedBitmapPage(bitmap = bitmap, naturalWidth = w, naturalHeight = h)
     }
 
     private fun isChaseFolder(name: String) = name.lowercase().startsWith("chase")
@@ -796,8 +833,14 @@ class NinjaLoader(
         ninjaId: String,
         idle: CompiledAnimation?,
         animations: Collection<CompiledAnimation>,
+        cacheFile: File? = null,
     ) {
         if (idle == null || idle.frames.isEmpty()) return
+        // a busca é cara: o resultado de cada animação fica salvo no ninja e não se repete nas batalhas
+        val cache = cacheFile?.let { f ->
+            runCatching { if (f.exists()) JSONObject(f.readText()) else JSONObject() }.getOrDefault(JSONObject())
+        } ?: JSONObject()
+        var cacheDirty = false
         val idleScale = max(0.05f, idle.anchor.worldToPixelScale)
         val idleSprites by lazy {
             listOfNotNull(idle.frames.first(), idle.frames[idle.frames.size / 2])
@@ -819,7 +862,10 @@ class NinjaLoader(
             // só animações exportadas reduzidas, com o ponto dos pés informado
             if (anim === idle || declared >= 0.97f || !anim.hasExplicitAnchor || anim.frames.isEmpty()) continue
             val key = "$ninjaId/${anim.slug}/${anim.anchor.worldToPixelScale}/${anim.frames.size}"
-            val factor = scaleFixes[key] ?: try {
+            val cacheKey = "v1|$key"
+            val factor = scaleFixes[key]
+                ?: cache.optDouble(cacheKey, Double.NaN).takeIf { !it.isNaN() }?.toFloat()?.also { scaleFixes[key] = it }
+                ?: try {
                 val count = anim.frames.size
                 val picks = (listOf(0, 1, 2, count / 2) + (count - 6 until count))
                     .filter { it in 0 until count }.distinct().sorted()
@@ -842,7 +888,11 @@ class NinjaLoader(
                 } else {
                     null
                 }
-                (primary ?: consensus ?: 1f).also { scaleFixes[key] = it }
+                (primary ?: consensus ?: 1f).also {
+                    scaleFixes[key] = it
+                    cache.put(cacheKey, it.toDouble())
+                    cacheDirty = true
+                }
             } catch (_: Exception) {
                 1f
             } catch (_: OutOfMemoryError) {
@@ -851,6 +901,9 @@ class NinjaLoader(
             if (factor != 1f) {
                 anim.anchor = anim.anchor.copy(worldToPixelScale = anim.anchor.worldToPixelScale * factor)
             }
+        }
+        if (cacheDirty && cacheFile != null) {
+            runCatching { cacheFile.writeText(cache.toString()) }
         }
     }
 
@@ -1460,7 +1513,7 @@ class NinjaLoader(
         val normalizedRoles = CombatParser.normalizeCharacterRoles(record.roles, animSlugs)
         val idleAnim = animations[normalizedRoles.idle ?: "idle"] ?: animations.values.firstOrNull()
         val (charWorldScale, bodyHeight, bodyWidth) = computeCharacterScaleFromIdle(idleAnim, manifest.referenceHeightPx)
-        fixShrunkenAnimations(entry.id, idleAnim, animations.values)
+        fixShrunkenAnimations(entry.id, idleAnim, animations.values, File(record.rootDir, "scale_fixes.json"))
 
         return LoadedNinjaRuntime(
             entry = entry,
@@ -1601,7 +1654,7 @@ class NinjaLoader(
             if (!anim.hasExplicitAnchor) SpriteAnimator.calibrateLegacyPivotFromImage(anim)
         }
         val (charWorldScale, bodyHeight, bodyWidth) = computeCharacterScaleFromIdle(idleAnim)
-        fixShrunkenAnimations(entry.id, idleAnim, animations.values)
+        fixShrunkenAnimations(entry.id, idleAnim, animations.values, File(record.rootDir, "scale_fixes.json"))
 
         val particulasDir = File(record.rootDir, "particulas")
         if (particulasDir.exists()) {
