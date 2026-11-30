@@ -763,7 +763,7 @@ class ShinobiBattleEngine(
         val sp = runtime.legacySpineEffects[spineId]
             ?: runtime.legacySpineEffects[spineId.lowercase()]
             ?: runtime.legacySpineEffects[CombatParser.toGameSlug(spineId, "effect")]
-        val sec = sp?.dur?.get(effectAnim)
+        val sec = if (effectAnim.isBlank()) sp?.dur?.values?.maxOrNull() else sp?.dur?.get(effectAnim)
         return if (sec != null) max(200, (sec * 1000f).roundToInt()) else 520
     }
 
@@ -833,8 +833,9 @@ class ShinobiBattleEngine(
         val sp = owner.runtime.legacySpineEffects[spineId]
             ?: owner.runtime.legacySpineEffects[spineId.lowercase()]
             ?: owner.runtime.legacySpineEffects[CombatParser.toGameSlug(spineId, "effect")]
-        if (sp != null && sp.anims.containsKey(effectAnim)) {
-            val durMs = max(180, ((sp.dur[effectAnim] ?: 0.7f) * 1000f).roundToInt()).toLong()
+        val spineAnim = sp?.let { resolveSpineAnim(it, spineId, effectAnim) }
+        if (sp != null && spineAnim != null) {
+            val durMs = max(180, ((sp.dur[spineAnim] ?: 0.7f) * 1000f).roundToInt()).toLong()
             effects.add(
                 ActiveEffectInstance(
                     id = nextEffectId++,
@@ -850,12 +851,21 @@ class ShinobiBattleEngine(
                     startMs = nowMs,
                     durationMs = durMs,
                     spineData = sp,
-                    spineAnimName = effectAnim,
+                    spineAnimName = spineAnim,
                 )
             )
             return true
         }
         return false
+    }
+
+    /**
+     * Animação do esqueleto a tocar. Um cut-in não informa o nome: usa a animação de mesmo nome
+     * do arquivo ou, na falta dela, a primeira do esqueleto.
+     */
+    private fun resolveSpineAnim(sp: LegacySpineData, spineId: String, effectAnim: String): String? {
+        if (effectAnim.isNotBlank()) return effectAnim.takeIf { sp.anims.containsKey(it) }
+        return sp.anims.keys.firstOrNull { it.equals(spineId, ignoreCase = true) } ?: sp.anims.keys.firstOrNull()
     }
 
     private fun playSoundByName(runtime: LoadedNinjaRuntime, soundName: String) {

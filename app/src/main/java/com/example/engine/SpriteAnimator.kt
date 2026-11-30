@@ -79,9 +79,28 @@ object SpriteAnimator {
             }.sortedBy { it.timeMs }
         }
 
+        // cut-ins ({SHOWFEATURE}) vêm em screenCues: viram efeitos centralizados na tela
+        fun parseCutIns(arr: JSONArray?): List<AnimationParticleEvent> {
+            if (arr == null) return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val c = arr.optJSONObject(i) ?: return@mapNotNull null
+                if (!c.optString("type").equals("showfeature", ignoreCase = true)) return@mapNotNull null
+                val main = c.optString("mainFile").trim()
+                if (main.isEmpty()) return@mapNotNull null
+                AnimationParticleEvent(
+                    timeMs = max(0, c.optInt("timeMs", 0)),
+                    spineId = main,
+                    effectAnim = "",
+                    layer = "front",
+                    anchorMode = "screen",
+                )
+            }
+        }
+
         return AnimationEventsTimelineMs(
             hits = parseHits(raw.optJSONArray("hits")),
-            particles = parseParticles(raw.optJSONArray("particles")),
+            particles = (parseParticles(raw.optJSONArray("particles")) +
+                parseCutIns(raw.optJSONArray("screenCues"))).sortedBy { it.timeMs },
             sounds = parseSounds(raw.optJSONArray("sounds")),
             videos = parseVideos(raw.optJSONArray("videos")),
         )
