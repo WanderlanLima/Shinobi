@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -12,8 +13,10 @@ import com.example.engine.ShinobiAudioEngine
 import com.example.importer.NinjaImporter
 import com.example.importer.NinjaStorage
 import com.example.model.*
+import com.example.sync.NinjaCheckResult
 import com.example.sync.NinjaSync
 import com.example.sync.NinjaSyncResult
+import com.example.sync.RemoteNinja
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +40,12 @@ data class ShinobiAppUiState(
     /** Sincronização com o release de ninjas (roda sozinha ao abrir o app). */
     val syncBusy: Boolean = false,
     val syncMessage: String? = null,
+    /** Ninjas novos do release aguardando a escolha do jogador (null = nada a oferecer). */
+    val ninjaOffer: List<RemoteNinja>? = null,
+    /** Download escolhido em andamento: mostra a tela de carregamento. */
+    val ninjaDownloading: Boolean = false,
+    val ninjaDownloadMessage: String? = null,
+    val ninjaDownloadProgress: Float = 0f,
     val loadingMatch: Boolean = false,
     /** Andamento do carregamento da partida, de 0 a 1. */
     val loadProgress: Float = 0f,
@@ -74,13 +83,45 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
         startNinjaSync()
     }
 
-    /** Baixa só os ninjas novos ou atualizados do release e recarrega o elenco. */
+    /**
+     * Ao abrir o app: verifica o release e, se houver ninjas novos, abre a tela de escolha.
+     * Nada é baixado aqui. Se o jogador tocar em "Agora não", a verificação roda de novo na próxima abertura.
+     */
     fun startNinjaSync() {
-        if (_uiState.value.syncBusy) return
+        if (_uiState.value.syncBusy || _uiState.value.ninjaDownloading) return
         viewModelScope.launch {
             _uiState.update { it.copy(syncBusy = true, syncMessage = "Verificando ninjas...") }
+            val check = try {
+                sync.check()
+            } catch (t: Throwable) {
+                NinjaCheckResult(emptyList(), t.message ?: "erro")
+            }
+            _uiState.update {
+                it.copy(
+                    syncBusy = false,
+                    syncMessage = check.error,
+                    ninjaOffer = check.pending.takeIf { p -> p.isNotEmpty() },
+                )
+            }
+        }
+    }
+
+    /** Baixa os ninjas escolhidos (ou todos) com a tela de carregamento e recarrega o elenco. */
+    fun downloadNinjas(selected: List<RemoteNinja>) {
+        if (selected.isEmpty() || _uiState.value.ninjaDownloading) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    ninjaOffer = null,
+                    ninjaDownloading = true,
+                    ninjaDownloadProgress = 0f,
+                    ninjaDownloadMessage = "Preparando downloads...",
+                )
+            }
             val result = try {
-                sync.sync { msg -> _uiState.update { it.copy(syncMessage = msg) } }
+                sync.install(selected) { msg, fraction ->
+                    _uiState.update { it.copy(ninjaDownloadMessage = msg, ninjaDownloadProgress = fraction) }
+                }
             } catch (t: Throwable) {
                 NinjaSyncResult(emptyList(), listOf(t.message ?: "erro"), 0)
             }
@@ -90,12 +131,25 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(roster = nextRoster, detectedRepoUrl = detected) }
             }
             val message = when {
-                result.error != null -> result.error
                 result.failed.isNotEmpty() -> "Falha em: " + result.failed.joinToString("; ")
-                result.updated.isNotEmpty() -> "Ninjas atualizados: " + result.updated.joinToString(", ")
+                result.updated.isNotEmpty() -> "Ninjas instalados: " + result.updated.joinToString(", ")
                 else -> null
             }
-            _uiState.update { it.copy(syncBusy = false, syncMessage = message) }
+            _uiState.update {
+                it.copy(ninjaDownloading = false, ninjaDownloadMessage = null, syncMessage = message)
+            }
+        }
+    }
+
+    /** "Agora não": fecha a escolha. Os ninjas continuam pendentes e a tela volta na próxima abertura. */
+    fun postponeNinjaOffer() {
+        _uiState.update { it.copy(ninjaOffer = null) }
+    }
+
+    /** Miniatura do ninja (artes/08_avatar) para a tela de escolha. */
+    suspend fun ninjaThumbnail(ninja: RemoteNinja): ImageBitmap? = withContext(Dispatchers.IO) {
+        sync.thumbFile(ninja)?.let { file ->
+            BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
         }
     }
 

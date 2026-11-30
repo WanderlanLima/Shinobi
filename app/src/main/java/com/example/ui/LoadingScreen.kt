@@ -43,7 +43,11 @@ import kotlin.math.sin
 
 /** Tela exibida enquanto os sprites, efeitos e sons da partida são carregados. */
 @Composable
-fun LoadingScreen(progress: Float) {
+fun LoadingScreen(
+    progress: Float,
+    label: String = "Preparando a batalha…",
+    detail: String? = null,
+) {
     // o botão Voltar não deve fechar o jogo no meio do carregamento
     BackHandler { }
 
@@ -114,7 +118,7 @@ fun LoadingScreen(progress: Float) {
             }
 
             Text(
-                text = "Preparando a batalha… ${(shown * 100f).roundToInt()}%",
+                text = "$label ${(shown * 100f).roundToInt()}%",
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -123,6 +127,15 @@ fun LoadingScreen(progress: Float) {
                     .background(Color(0xB3070A16))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
             )
+
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFD6D9E6),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
         }
     }
 }

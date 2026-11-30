@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Catálogo de ninjas publicado pelo Studio em um GitHub Release.
- * O manifesto (`manifest.json`) fica no mesmo release dos pacotes `<id>_completo.zip`.
+ * O manifesto (`manifest.json`) fica no mesmo release dos pacotes `<id>_v<versão>.zip`
+ * e das miniaturas `<id>_v<versão>_miniatura.png`.
  */
 object NinjaReleaseConfig {
     const val MANIFEST_URL =
@@ -27,9 +28,17 @@ data class RemoteNinja(
     val name: String,
     val file: String,
     val url: String,
+    val thumbUrl: String?,
     val version: Int,
     val size: Long,
     val sha256: String?,
+)
+
+/** Resultado da verificação: quais ninjas estão pendentes, sem baixar nada. */
+data class NinjaCheckResult(
+    val pending: List<RemoteNinja>,
+    /** Preenchido quando não foi possível nem ler o catálogo (ex.: sem internet). */
+    val error: String? = null,
 )
 
 data class NinjaSyncResult(
@@ -41,8 +50,8 @@ data class NinjaSyncResult(
 )
 
 /**
- * Baixa, confere e importa os ninjas do release. Cada ninja é gravado uma vez no aparelho
- * (já processado pelo importador), então as próximas partidas leem os dados locais.
+ * Verifica o release e instala os ninjas que o jogador escolheu. Cada ninja é gravado uma vez
+ * no aparelho (já processado pelo importador), então as próximas partidas leem os dados locais.
  * Downloads interrompidos são retomados com HTTP Range a partir do `.part`.
  */
 class NinjaSync(
@@ -51,35 +60,52 @@ class NinjaSync(
 ) {
     private val prefs = context.getSharedPreferences("ninja_sync", Context.MODE_PRIVATE)
     private val workDir = File(context.cacheDir, "ninja_download").apply { mkdirs() }
+    private val thumbDir = File(context.cacheDir, "ninja_thumbs").apply { mkdirs() }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    suspend fun sync(onProgress: (String) -> Unit): NinjaSyncResult = withContext(Dispatchers.IO) {
-        val catalog = try {
-            fetchCatalog()
+    /** Lê o catálogo e devolve só os ninjas novos ou atualizados. Não baixa pacotes. */
+    suspend fun check(): NinjaCheckResult = withContext(Dispatchers.IO) {
+        try {
+            val catalog = fetchCatalog()
+            val installed = readInstalled()
+            NinjaCheckResult(pending = catalog.filter { installed[it.id] != it.version })
         } catch (e: Exception) {
-            return@withContext NinjaSyncResult(
-                updated = emptyList(),
-                failed = emptyList(),
-                upToDate = 0,
+            NinjaCheckResult(
+                pending = emptyList(),
                 error = "Não foi possível verificar os ninjas (${e.message ?: "sem conexão"}).",
             )
         }
+    }
 
+    /**
+     * Baixa e instala os ninjas escolhidos, um por vez.
+     * `onProgress` recebe a mensagem e o andamento geral de 0 a 1.
+     */
+    suspend fun install(
+        ninjas: List<RemoteNinja>,
+        onProgress: (message: String, fraction: Float) -> Unit,
+    ): NinjaSyncResult = withContext(Dispatchers.IO) {
         val installed = readInstalled()
-        val pending = catalog.filter { installed[it.id] != it.version }
         val updated = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        val total = ninjas.size.coerceAtLeast(1)
 
-        for ((index, ninja) in pending.withIndex()) {
+        for ((index, ninja) in ninjas.withIndex()) {
+            val base = index.toFloat() / total
+            val slice = 1f / total
             try {
-                onProgress("Baixando ${ninja.name} (${index + 1}/${pending.size})...")
-                val zip = download(ninja, onProgress)
-                onProgress("Preparando ${ninja.name}...")
-                val (reports, _) = importer.importLocalFiles(listOf(zip)) { msg -> onProgress(msg) }
+                onProgress("Baixando ${ninja.name} (${index + 1}/${ninjas.size})", base)
+                val zip = download(ninja) { pct ->
+                    onProgress("Baixando ${ninja.name}: $pct%", base + slice * 0.7f * pct / 100f)
+                }
+                onProgress("Preparando ${ninja.name}...", base + slice * 0.8f)
+                val (reports, _) = importer.importLocalFiles(listOf(zip)) { msg ->
+                    onProgress(msg, base + slice * 0.9f)
+                }
                 zip.delete()
                 val report = reports.firstOrNull()
                 if (report == null || !report.ok) {
@@ -92,12 +118,32 @@ class NinjaSync(
                 failed.add("${ninja.name}: ${e.message ?: "erro desconhecido"}")
             }
         }
+        onProgress("Concluído", 1f)
 
-        NinjaSyncResult(
-            updated = updated,
-            failed = failed,
-            upToDate = catalog.size - pending.size,
-        )
+        NinjaSyncResult(updated = updated, failed = failed, upToDate = 0)
+    }
+
+    /**
+     * Miniatura do ninja (artes/08_avatar do pacote). Fica em cache por versão,
+     * então só é baixada uma vez. Devolve null se não for possível obtê-la.
+     */
+    fun thumbFile(ninja: RemoteNinja): File? {
+        val url = ninja.thumbUrl ?: return null
+        val target = File(thumbDir, "${ninja.id}_v${ninja.version}.png")
+        if (target.exists() && target.length() > 0) return target
+        return try {
+            val request = Request.Builder().url(url).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val bytes = response.body?.bytes() ?: return null
+                val part = File(thumbDir, "${target.name}.part")
+                part.writeBytes(bytes)
+                part.renameTo(target)
+            }
+            target.takeIf { it.exists() && it.length() > 0 }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun fetchCatalog(): List<RemoteNinja> {
@@ -119,6 +165,7 @@ class NinjaSync(
                     name = o.optString("name").takeIf { it.isNotBlank() } ?: id,
                     file = file,
                     url = o.optString("url").takeIf { it.isNotBlank() } ?: (base + file),
+                    thumbUrl = o.optString("thumb").takeIf { it.isNotBlank() }?.let { base + it },
                     version = o.optInt("version", 1),
                     size = o.optLong("size", 0L),
                     sha256 = o.optString("sha256").takeIf { it.isNotBlank() }?.lowercase(),
@@ -127,7 +174,7 @@ class NinjaSync(
         }
     }
 
-    private fun download(ninja: RemoteNinja, onProgress: (String) -> Unit): File {
+    private fun download(ninja: RemoteNinja, onPercent: (Int) -> Unit): File {
         val safeName = ninja.file.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val target = File(workDir, safeName)
         val part = File(workDir, "$safeName.part")
@@ -165,7 +212,7 @@ class NinjaSync(
                             val pct = ((written * 100) / total).toInt().coerceIn(0, 100)
                             if (pct != lastReported) {
                                 lastReported = pct
-                                onProgress("Baixando ${ninja.name}: $pct%")
+                                onPercent(pct)
                             }
                         }
                     }
