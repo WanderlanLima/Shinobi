@@ -413,6 +413,11 @@ class NinjaImporter(
                     bucket.sheetRel = rel
                     srcFile.copyTo(File(destDir, rel).apply { parentFile?.mkdirs() }, overwrite = true)
                     savedRels.add(rel)
+                } else if (Regex("_spritesheet_p\\d+\\.png$", RegexOption.IGNORE_CASE).containsMatchIn(sub)) {
+                    // sheet dividido em páginas: a primeira vira a referência do pacote
+                    if (bucket.sheetRel == null) bucket.sheetRel = rel
+                    srcFile.copyTo(File(destDir, rel).apply { parentFile?.mkdirs() }, overwrite = true)
+                    savedRels.add(rel)
                 } else if (sub.lowercase().endsWith("_spritesheet.json")) {
                     bucket.jsonRel = rel
                     srcFile.copyTo(File(destDir, rel).apply { parentFile?.mkdirs() }, overwrite = true)

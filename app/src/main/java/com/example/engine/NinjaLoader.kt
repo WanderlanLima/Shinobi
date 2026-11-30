@@ -663,6 +663,16 @@ class NinjaLoader(
         return byId.values.toList() to detectedUrl
     }
 
+    /** Nomes das páginas listadas em `textures` do spritesheet JSON. */
+    private fun texturePageNames(json: File): List<String> = try {
+        val arr = JSONObject(json.readText()).optJSONArray("textures")
+        if (arr == null) emptyList() else (0 until arr.length()).mapNotNull {
+            arr.optJSONObject(it)?.optString("image")?.takeIf { name -> name.isNotBlank() }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     /** Só age quando a imagem não cabe numa textura; senão devolve null. */
     private fun loadOversizedSheet(sheet: File, json: File, slug: String): CompiledAnimation? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1412,8 +1422,31 @@ class NinjaLoader(
         if (animDir.exists()) {
             animDir.listFiles()?.filter { it.isDirectory }?.forEach { folder ->
                 val files = folder.listFiles().orEmpty()
-                val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") } ?: return@forEach
                 val jsonFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.json") }
+                // sheet dividido em páginas (escala fixa, frames recortados): carrega todas as páginas
+                val pageNames = jsonFile?.let { texturePageNames(it) }.orEmpty()
+                if (pageNames.size > 1) {
+                    val pages = pageNames.map { name ->
+                        decodeSampledBitmap(ResourceRef.LocalFile(File(folder, name).absolutePath))
+                            ?.also { bitmapsToRecycle.add(it.bitmap) } ?: return@forEach
+                    }
+                    try {
+                        val compiled = SpriteAnimator.parseSpritesheetJson(
+                            json = JSONObject((jsonFile ?: return@forEach).readText()),
+                            slug = folder.name,
+                            baseDir = "animacoes/${folder.name}",
+                            fallbackImageFiles = pageNames,
+                            defaultWorldToPixelScale = 1f,
+                        )
+                        compiled.pages = pages
+                        animations[folder.name] = compiled
+                    } catch (_: Exception) {
+                    }
+                    return@forEach
+                }
+                val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") }
+                    ?: files.filter { Regex(".*_spritesheet_p\\d+\\.png").matches(it.name.lowercase()) }.minByOrNull { it.name }
+                    ?: return@forEach
                 // grades grandes demais são reempacotadas em vez de reduzidas por inteiro
                 val repacked = jsonFile?.let { loadOversizedSheet(sheetFile, it, folder.name) }
                 if (repacked != null) {
