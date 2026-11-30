@@ -20,6 +20,7 @@ import com.example.ui.LoadingScreen
 import com.example.ui.MenuScreen
 import com.example.ui.SelectScreen
 import com.example.ui.ShinobiViewModel
+import com.example.ui.UpdatePrompt
 import com.example.ui.theme.ShinobiArtilleryTheme
 
 class MainActivity : ComponentActivity() {
@@ -79,6 +80,9 @@ class MainActivity : ComponentActivity() {
                         viewModel = vm,
                         onClose = vm::closeImportModal,
                     )
+
+                    // aviso de nova versão, por cima de qualquer tela
+                    UpdatePrompt()
 
                     // por último, para cobrir toda a tela enquanto a partida carrega
                     if (uiState.loadingMatch) {

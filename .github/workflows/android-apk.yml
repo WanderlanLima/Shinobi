@@ -30,16 +30,27 @@ jobs:
           gradle-version: '9.3.1'
 
       # Sem gradlew no repositório: usa o Gradle 9.3.1 instalado acima.
-      # O keystore de debug (padrão Android) é gerado aqui, pois não é versionado.
-      - name: Gerar keystore de debug
+      # A chave precisa ser sempre a mesma: o Android só instala uma atualização
+      # por cima se estiver assinada com a mesma chave. Ela fica no segredo
+      # DEBUG_KEYSTORE_B64 (keystore em base64). Sem o segredo, gera uma chave
+      # nova, que não atualiza os APKs já instalados.
+      - name: Preparar keystore de assinatura
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > debug.keystore
+          else
+            echo "::warning::Segredo DEBUG_KEYSTORE_B64 ausente: as atualizações não vão instalar por cima."
             keytool -genkeypair -v -keystore debug.keystore -storepass android \
               -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Compilar APK
+        env:
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: gradle :app:assembleDebug --no-daemon
 
       - name: Renomear APK

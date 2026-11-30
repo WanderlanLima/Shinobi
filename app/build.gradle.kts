@@ -16,8 +16,10 @@ android {
     applicationId = "com.example"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
+    // Preenchidos pelo CI; em builds locais ficam com os valores padrão.
+    versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
     versionName = "1.0"
+    buildConfigField("String", "BUILD_SHA", "\"${System.getenv("BUILD_SHA") ?: "dev"}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
