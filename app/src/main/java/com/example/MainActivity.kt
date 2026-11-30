@@ -15,7 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.GameScreen
 import com.example.ui.BattleScreen
-import com.example.ui.ImportModal
+import com.example.ui.NinjaSyncBanner
 import com.example.ui.LoadingScreen
 import com.example.ui.MenuScreen
 import com.example.ui.SelectScreen
@@ -42,7 +42,6 @@ class MainActivity : ComponentActivity() {
                                 viewModel = vm,
                                 onChangeTeamSize = vm::setTeamSize,
                                 onStartMode = vm::startMode,
-                                onOpenImport = vm::openImportModal,
                             )
                         }
                         GameScreen.SELECT -> {
@@ -54,7 +53,6 @@ class MainActivity : ComponentActivity() {
                                 loadError = uiState.loadError,
                                 viewModel = vm,
                                 onBackToMenu = vm::backToMenuFromSelect,
-                                onOpenImport = vm::openImportModal,
                                 onConfirmTeams = vm::confirmTeams,
                             )
                         }
@@ -74,11 +72,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    ImportModal(
-                        open = uiState.importOpen,
-                        state = uiState,
-                        viewModel = vm,
-                        onClose = vm::closeImportModal,
+                    // andamento da sincronização de ninjas (download automático do release)
+                    NinjaSyncBanner(
+                        busy = uiState.syncBusy,
+                        message = uiState.syncMessage,
+                        onDismiss = vm::dismissSyncMessage,
                     )
 
                     // aviso de nova versão, por cima de qualquer tela

@@ -1,31 +1,5 @@
 {
   "schemaVersion": "shinobi-phaser-index-v1",
-  "totalCharacters": 4,
-  "characters": [
-    {
-      "id": "vdfno_100304",
-      "name": "Naruto Kurama",
-      "path": "characters/vdfno_100304",
-      "characterJson": "characters/vdfno_100304/character.json"
-    },
-    {
-      "id": "vdfno_100306",
-      "name": "Sasuke [Susano’o]",
-      "path": "characters/vdfno_100306",
-      "characterJson": "characters/vdfno_100306/character.json"
-    },
-    {
-      "id": "vdfno_100311",
-      "name": "Sakura [Grande Guerra Ninja]",
-      "path": "characters/vdfno_100311",
-      "characterJson": "characters/vdfno_100311/character.json"
-    },
-    {
-      "id": "vdfno_100361",
-      "name": "Kakashi [Decapitadora]",
-      "path": "characters/vdfno_100361",
-      "characterJson": "characters/vdfno_100361/character.json"
-    }
-  ]
+  "totalCharacters": 0,
+  "characters": []
 }
-

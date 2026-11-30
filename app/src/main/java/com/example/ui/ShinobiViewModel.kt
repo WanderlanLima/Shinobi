@@ -2,7 +2,6 @@ package com.example.ui
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -13,6 +12,8 @@ import com.example.engine.ShinobiAudioEngine
 import com.example.importer.NinjaImporter
 import com.example.importer.NinjaStorage
 import com.example.model.*
+import com.example.sync.NinjaSync
+import com.example.sync.NinjaSyncResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,12 +34,9 @@ data class ShinobiAppUiState(
     val roster: List<NinjaRosterEntry> = emptyList(),
     val detectedRepoUrl: String? = null,
     val savedRepoUrl: String = "",
-    val importOpen: Boolean = false,
-    val importBusy: Boolean = false,
-    val importProgress: String = "",
-    val importReports: List<ImportReportItem> = emptyList(),
-    val importWarnings: List<String> = emptyList(),
-    val repoStatus: String? = null,
+    /** Sincronização com o release de ninjas (roda sozinha ao abrir o app). */
+    val syncBusy: Boolean = false,
+    val syncMessage: String? = null,
     val loadingMatch: Boolean = false,
     /** Andamento do carregamento da partida, de 0 a 1. */
     val loadProgress: Float = 0f,
@@ -53,6 +51,7 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     private val storage = NinjaStorage(application)
     private val loader = NinjaLoader(application, storage, audioEngine)
     private val importer = NinjaImporter(application, storage, loader)
+    private val sync = NinjaSync(application, importer)
 
     private val _uiState = MutableStateFlow(
         ShinobiAppUiState(
@@ -72,6 +71,37 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         refreshRoster()
+        startNinjaSync()
+    }
+
+    /** Baixa só os ninjas novos ou atualizados do release e recarrega o elenco. */
+    fun startNinjaSync() {
+        if (_uiState.value.syncBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(syncBusy = true, syncMessage = "Verificando ninjas...") }
+            val result = try {
+                sync.sync { msg -> _uiState.update { it.copy(syncMessage = msg) } }
+            } catch (t: Throwable) {
+                NinjaSyncResult(emptyList(), listOf(t.message ?: "erro"), 0)
+            }
+            if (result.updated.isNotEmpty()) {
+                uiBitmapCache.evictAll()
+                val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
+                _uiState.update { it.copy(roster = nextRoster, detectedRepoUrl = detected) }
+            }
+            val message = when {
+                result.error != null -> result.error
+                result.failed.isNotEmpty() -> "Falha em: " + result.failed.joinToString("; ")
+                result.updated.isNotEmpty() -> "Ninjas atualizados: " + result.updated.joinToString(", ")
+                else -> null
+            }
+            _uiState.update { it.copy(syncBusy = false, syncMessage = message) }
+        }
+    }
+
+    fun dismissSyncMessage() {
+        if (_uiState.value.syncBusy) return
+        _uiState.update { it.copy(syncMessage = null) }
     }
 
     private fun refCacheKey(ref: ResourceRef, maxDim: Int): String {
@@ -143,22 +173,6 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     fun backToMenuFromSelect() {
         if (_uiState.value.loadingMatch) return
         _uiState.update { it.copy(screen = GameScreen.MENU, loadError = null) }
-    }
-
-    fun openImportModal() {
-        _uiState.update {
-            it.copy(
-                importOpen = true,
-                importReports = emptyList(),
-                importWarnings = emptyList(),
-                repoStatus = null,
-            )
-        }
-    }
-
-    fun closeImportModal() {
-        if (_uiState.value.importBusy) return
-        _uiState.update { it.copy(importOpen = false) }
     }
 
     fun toggleMute(): Boolean {
@@ -250,132 +264,6 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                 matchTeams = null,
                 screen = GameScreen.MENU,
             )
-        }
-    }
-
-    fun importDocumentUris(uris: List<Uri>) {
-        if (uris.isEmpty() || _uiState.value.importBusy) return
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    importBusy = true,
-                    importProgress = "Preparando arquivos...",
-                    importReports = emptyList(),
-                    importWarnings = emptyList(),
-                )
-            }
-            try {
-                val (reports, warnings) = importer.importDocumentUris(uris) { msg ->
-                    _uiState.update { it.copy(importProgress = msg) }
-                }
-                uiBitmapCache.evictAll()
-                val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
-                _uiState.update {
-                    it.copy(
-                        importBusy = false,
-                        importProgress = "",
-                        importReports = reports,
-                        importWarnings = warnings,
-                        roster = nextRoster,
-                        detectedRepoUrl = detected,
-                    )
-                }
-            } catch (t: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        importBusy = false,
-                        importProgress = "",
-                        importWarnings = listOf(t.message ?: "Erro durante a importação."),
-                    )
-                }
-            }
-        }
-    }
-
-    fun importFolderTree(treeUri: Uri) {
-        if (_uiState.value.importBusy) return
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    importBusy = true,
-                    importProgress = "Lendo pasta selecionada...",
-                    importReports = emptyList(),
-                    importWarnings = emptyList(),
-                )
-            }
-            try {
-                val (reports, warnings) = importer.importFolderTree(treeUri) { msg ->
-                    _uiState.update { it.copy(importProgress = msg) }
-                }
-                uiBitmapCache.evictAll()
-                val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
-                _uiState.update {
-                    it.copy(
-                        importBusy = false,
-                        importProgress = "",
-                        importReports = reports,
-                        importWarnings = warnings,
-                        roster = nextRoster,
-                        detectedRepoUrl = detected,
-                    )
-                }
-            } catch (t: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        importBusy = false,
-                        importProgress = "",
-                        importWarnings = listOf(t.message ?: "Erro ao importar pasta."),
-                    )
-                }
-            }
-        }
-    }
-
-    fun syncRepoUrl(url: String) {
-        if (_uiState.value.importBusy) return
-        val clean = url.trim()
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    importBusy = true,
-                    importProgress = "Verificando repositório de assets...",
-                    repoStatus = null,
-                )
-            }
-            storage.setSavedRepoBaseUrl(clean)
-            val (nextRoster, detected) = loader.loadFullRoster(clean)
-            val repoCount = nextRoster.count { it.source == NinjaSourceType.REPO }
-            _uiState.update {
-                it.copy(
-                    importBusy = false,
-                    importProgress = "",
-                    roster = nextRoster,
-                    detectedRepoUrl = detected,
-                    savedRepoUrl = clean,
-                    repoStatus = if (clean.isEmpty()) {
-                        "Usando detecção automática (assets embutidos)."
-                    } else {
-                        "Repositório sincronizado ($repoCount ninja(s) ativos)."
-                    },
-                )
-            }
-        }
-    }
-
-    fun deleteImportedNinja(id: String) {
-        if (_uiState.value.importBusy) return
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                storage.deleteImportedNinja(id)
-            }
-            uiBitmapCache.evictAll()
-            val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
-            _uiState.update {
-                it.copy(
-                    roster = nextRoster,
-                    detectedRepoUrl = detected,
-                )
-            }
         }
     }
 

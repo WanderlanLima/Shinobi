@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,7 +59,6 @@ fun SelectScreen(
     loadError: String?,
     viewModel: ShinobiViewModel,
     onBackToMenu: () -> Unit,
-    onOpenImport: () -> Unit,
     onConfirmTeams: (List<NinjaRosterEntry>, List<NinjaRosterEntry>) -> Unit,
 ) {
     var step by remember(mode, teamSize) { mutableIntStateOf(0) }
@@ -200,7 +198,6 @@ fun SelectScreen(
                     subtitle = subtitle,
                     enabled = !loadingMatch,
                     onBack = { handleBack() },
-                    onOpenImport = onOpenImport,
                 )
 
                 Row(
@@ -286,7 +283,6 @@ private fun SelectTopBar(
     subtitle: String,
     enabled: Boolean,
     onBack: () -> Unit,
-    onOpenImport: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -328,32 +324,6 @@ private fun SelectTopBar(
                 color = ShinobiTextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .height(48.dp)
-                .testTag("select_import_button")
-                .clip(RoundedCornerShape(10.dp))
-                .background(ShinobiSurface)
-                .border(1.dp, ShinobiAmber.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                .clickable(enabled = enabled) { onOpenImport() }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Upload,
-                contentDescription = null,
-                tint = ShinobiAmberLight,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = "Importar",
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = ShinobiAmberLight,
             )
         }
     }

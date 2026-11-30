@@ -4,9 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import com.example.engine.CombatParser
 import com.example.engine.FrameSourceRebuilder
 import com.example.engine.NinjaLoader
@@ -27,23 +24,12 @@ class NinjaImporter(
     private val storage: NinjaStorage,
     private val loader: NinjaLoader,
 ) {
-    private fun queryDisplayName(uri: Uri): String {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) return c.getString(idx) ?: "arquivo"
-            }
-        }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "arquivo"
-    }
-
-    suspend fun importDocumentUris(
-        uris: List<Uri>,
+    /** Processa pacotes já baixados (ex.: releases do GitHub) sem precisar de seletor de arquivos. */
+    suspend fun importLocalFiles(
+        files: List<File>,
         onProgress: (String) -> Unit,
     ): Pair<List<ImportReportItem>, List<String>> = withContext(Dispatchers.IO) {
-        val sources = uris.map { uri ->
-            ImportSource(queryDisplayName(uri)) { context.contentResolver.openInputStream(uri) }
-        }
+        val sources = files.map { f -> ImportSource(f.name) { f.inputStream() } }
         importSources(sources, onProgress)
     }
 
@@ -65,48 +51,6 @@ class NinjaImporter(
             return results to expander.warnings
         } finally {
             tempStage.deleteRecursively()
-        }
-    }
-
-    suspend fun importFolderTree(
-        treeUri: Uri,
-        onProgress: (String) -> Unit,
-    ): Pair<List<ImportReportItem>, List<String>> = withContext(Dispatchers.IO) {
-        try {
-            onProgress("Lendo pasta selecionada...")
-            val sources = mutableListOf<ImportSource>()
-            fun walkDir(docId: String, relPrefix: String) {
-                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
-                val projection = arrayOf(
-                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE,
-                )
-                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
-                    val idCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                    val nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    val mimeCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                    while (c.moveToNext()) {
-                        val childId = c.getString(idCol)
-                        val name = c.getString(nameCol) ?: continue
-                        val mime = c.getString(mimeCol) ?: ""
-                        val rel = if (relPrefix.isEmpty()) name else "$relPrefix/$name"
-                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                            walkDir(childId, rel)
-                        } else if (!rel.endsWith(".gif", ignoreCase = true)) {
-                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                            sources.add(ImportSource(rel) { context.contentResolver.openInputStream(docUri) })
-                        }
-                    }
-                }
-            }
-            walkDir(DocumentsContract.getTreeDocumentId(treeUri), "")
-            // ZIPs e partes divididas encontrados na pasta são extraídos antes da busca.
-            importSources(sources, onProgress)
-        } catch (e: Exception) {
-            listOf(
-                ImportReportItem("folder", "Pasta", "shinobi-phaser-v1", 0, 0, 0, 0, emptyList(), false, e.message ?: "Erro ao ler pasta")
-            ) to emptyList()
         }
     }
 

@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.SportsKabaddi
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,20 +30,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.example.model.GameMode
 import com.example.model.NinjaRosterEntry
 import com.example.model.NinjaSourceType
@@ -65,7 +59,6 @@ fun MenuScreen(
     viewModel: ShinobiViewModel,
     onChangeTeamSize: (TeamSize) -> Unit,
     onStartMode: (GameMode) -> Unit,
-    onOpenImport: () -> Unit,
 ) {
     val embers = remember {
         List(14) { i ->
@@ -156,50 +149,6 @@ fun MenuScreen(
             val isCompactHeight = maxHeight < 500.dp
             val isSideBySide = maxWidth >= 600.dp
             val spriteHeight = if (isCompactHeight) 96.dp else 130.dp
-
-            // Floating Top-Right Dashed-Border Import Pill Button (matches original MenuScreen.tsx)
-            val dashStroke = Stroke(
-                width = 1.2f * androidx.compose.ui.platform.LocalDensity.current.density,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 12.dp)
-                    .zIndex(2f)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xF21A1A28))
-                    .drawBehind {
-                        drawRoundRect(
-                            color = ShinobiAmber.copy(alpha = 0.5f),
-                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                            style = dashStroke,
-                        )
-                    }
-                    .testTag("import_ninja_button")
-                    .clickable { onOpenImport() }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Upload,
-                        contentDescription = "Importar ninja",
-                        tint = ShinobiAmberLight,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "Importar ninja",
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFFEF3C7),
-                    )
-                }
-            }
 
             val topPad = if (isCompactHeight) 56.dp else 64.dp
             val horizPad = if (isCompactHeight) 20.dp else 24.dp
