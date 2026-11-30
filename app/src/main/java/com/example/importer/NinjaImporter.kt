@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.example.engine.CombatParser
+import com.example.engine.FrameSourceRebuilder
 import com.example.engine.NinjaLoader
 import com.example.engine.SpriteAnimator
 import com.example.model.*
@@ -464,6 +465,28 @@ class NinjaImporter(
                 savedRels.add(synthRel)
                 info.sheetRel = synthRel
                 warnings.add("Animação \"$folder\" sem spritesheet completo (usando frame inicial).")
+            }
+        }
+
+        // Sheets grandes chegam reduzidos pelo Studio sem o JSON declarar (meta.scale "1"): o ninja
+        // ficava menor na perseguição. Os frames/ nativos dão a escala exata e a resolução cheia.
+        for ((folder, info) in animBuckets) {
+            val rel = info.sheetRel ?: continue
+            val jsonRel = info.jsonRel ?: continue
+            if (info.frameRels.isEmpty() || !rel.lowercase().endsWith("_spritesheet.png")) continue
+            onProgress("Restaurando resolução de \"$folder\" ($ninjaName)...")
+            val outcome = FrameSourceRebuilder.process(
+                sheet = File(destDir, rel),
+                json = File(destDir, jsonRel),
+                frameFiles = info.frameRels.map { it.second },
+                slug = folder,
+            )
+            if (outcome is FrameSourceRebuilder.Outcome.Rebuilt) {
+                val parent = rel.substringBeforeLast('/', "")
+                val newRels = outcome.pageNames.map { if (parent.isEmpty()) it else "$parent/$it" }
+                savedRels.remove(rel)
+                savedRels.addAll(newRels)
+                info.sheetRel = newRels.first()
             }
         }
 

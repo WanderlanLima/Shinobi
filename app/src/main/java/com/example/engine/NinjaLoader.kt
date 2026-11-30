@@ -40,6 +40,13 @@ class NinjaLoader(
         /** O Canvas do Android recusa desenhar bitmaps perto de 100 MB. */
         private const val MAX_BITMAP_BYTES = 90L * 1024 * 1024
         private const val FULL_QUALITY_MIN_RAM = 3_500_000_000L
+        /**
+         * Pixels por animação remontada de frames/ (gravada com até 12 MP na importação). A
+         * perseguição fica na resolução nativa; as demais, 8 MP (32 MB); 3 MP com pouca memória.
+         */
+        private const val REBUILT_CHASE_PIXEL_BUDGET = 14L * 1024 * 1024
+        private const val REBUILT_PIXEL_BUDGET = 8L * 1024 * 1024
+        private const val REBUILT_PIXEL_BUDGET_LOW_MEMORY = 3L * 1024 * 1024
     }
 
     /** Resolução dos spritesheets: inteira, exceto em aparelhos com pouca memória. */
@@ -671,6 +678,88 @@ class NinjaLoader(
         }
     } catch (_: Exception) {
         emptyList()
+    }
+
+    /**
+     * Páginas listadas em `textures`. Nas animações remontadas, o tamanho natural de cada página
+     * vem do JSON (as páginas têm mais pixels que unidades da grade) e o total é reduzido, com
+     * filtragem, ao orçamento de memória do aparelho.
+     */
+    private fun loadTexturePages(
+        folder: File,
+        json: JSONObject,
+        pageNames: List<String>,
+        rebuilt: Boolean,
+        chase: Boolean,
+    ): List<LoadedBitmapPage>? {
+        val textures = json.optJSONArray("textures")
+        val decoded = mutableListOf<LoadedBitmapPage>()
+        fun fail(): List<LoadedBitmapPage>? {
+            decoded.forEach { it.bitmap.recycle() }
+            return null
+        }
+        for ((i, name) in pageNames.withIndex()) {
+            val page = decodeSampledBitmap(ResourceRef.LocalFile(File(folder, name).absolutePath)) ?: return fail()
+            val size = textures?.optJSONObject(i)?.optJSONObject("size")
+            val natW = size?.optInt("w", 0)?.takeIf { rebuilt && it > 0 }
+            val natH = size?.optInt("h", 0)?.takeIf { rebuilt && it > 0 }
+            decoded.add(if (natW != null && natH != null) page.copy(naturalWidth = natW, naturalHeight = natH) else page)
+        }
+        if (!rebuilt) return decoded
+        val budget = when {
+            sheetMaxDim < MAX_SHEET_DIM -> REBUILT_PIXEL_BUDGET_LOW_MEMORY
+            chase -> REBUILT_CHASE_PIXEL_BUDGET
+            else -> REBUILT_PIXEL_BUDGET
+        }
+        val total = decoded.sumOf { it.bitmap.width.toLong() * it.bitmap.height }
+        if (total <= budget) return decoded
+        val factor = sqrt(budget.toDouble() / total).toFloat()
+        return try {
+            decoded.map { page -> page.copy(bitmap = downscaleFiltered(page.bitmap, factor)) }
+        } catch (_: OutOfMemoryError) {
+            fail()
+        }
+    }
+
+    private fun isChaseFolder(name: String) = name.lowercase().startsWith("chase")
+
+    /**
+     * Identifica animações remontadas com os mesmos quadros (mesmas posições e mesmos arquivos de
+     * página, byte a byte no tamanho), para carregarem as páginas uma vez só.
+     */
+    private fun rebuiltPagesKey(folder: File, json: JSONObject, pageNames: List<String>): String? {
+        val textures = json.optJSONArray("textures") ?: return null
+        val sb = StringBuilder()
+        for ((i, name) in pageNames.withIndex()) {
+            val file = File(folder, name)
+            if (!file.exists()) return null
+            sb.append(file.length()).append('|')
+            val frames = textures.optJSONObject(i)?.optJSONArray("frames") ?: return null
+            for (f in 0 until frames.length()) {
+                val fr = frames.optJSONObject(f) ?: continue
+                sb.append(fr.optJSONObject("frame")).append(fr.optJSONObject("spriteSourceSize")).append(';')
+            }
+        }
+        // o chase tem orçamento maior: não divide páginas com animações de outro tipo
+        sb.append(isChaseFolder(folder.name))
+        return sb.toString()
+    }
+
+    /** Reduz em etapas de no máximo metade, para a filtragem bilinear não serrilhar. */
+    private fun downscaleFiltered(source: Bitmap, factor: Float): Bitmap {
+        var current = source
+        var remaining = factor
+        while (remaining < 1f) {
+            val step = max(0.5f, remaining)
+            val w = max(1, (current.width * step).roundToInt())
+            val h = max(1, (current.height * step).roundToInt())
+            val next = Bitmap.createScaledBitmap(current, w, h, true)
+            if (next !== current) current.recycle()
+            current = next
+            remaining /= step
+            if (remaining > 0.999f) break
+        }
+        return current
     }
 
     /** Só age quando a imagem não cabe numa textura; senão devolve null. */
@@ -1419,20 +1508,30 @@ class NinjaLoader(
         }
 
         val animDir = File(record.rootDir, "animacoes")
+        val sharedRebuiltPages = HashMap<String, List<LoadedBitmapPage>>()
         if (animDir.exists()) {
             animDir.listFiles()?.filter { it.isDirectory }?.forEach { folder ->
                 val files = folder.listFiles().orEmpty()
                 val jsonFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.json") }
                 // sheet dividido em páginas (escala fixa, frames recortados): carrega todas as páginas
                 val pageNames = jsonFile?.let { texturePageNames(it) }.orEmpty()
-                if (pageNames.size > 1) {
-                    val pages = pageNames.map { name ->
-                        decodeSampledBitmap(ResourceRef.LocalFile(File(folder, name).absolutePath))
-                            ?.also { bitmapsToRecycle.add(it.bitmap) } ?: return@forEach
-                    }
+                val texJson = jsonFile?.takeIf { pageNames.isNotEmpty() }
+                    ?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
+                // remontados a partir de frames/ na importação (ver FrameSourceRebuilder)
+                val rebuilt = texJson?.optJSONObject("meta")?.has(FrameSourceRebuilder.META_MARKER) == true
+                if (texJson != null && (pageNames.size > 1 || rebuilt)) {
+                    // chase1/chase1Action e as cópias da ultimate têm os mesmos quadros: uma só cópia na memória
+                    val shareKey = if (rebuilt) rebuiltPagesKey(folder, texJson, pageNames) else null
+                    val pages = shareKey?.let { sharedRebuiltPages[it] }
+                        ?: loadTexturePages(folder, texJson, pageNames, rebuilt, isChaseFolder(folder.name))
+                            ?.also { list ->
+                                list.forEach { bitmapsToRecycle.add(it.bitmap) }
+                                if (shareKey != null) sharedRebuiltPages[shareKey] = list
+                            }
+                        ?: return@forEach
                     try {
                         val compiled = SpriteAnimator.parseSpritesheetJson(
-                            json = JSONObject((jsonFile ?: return@forEach).readText()),
+                            json = texJson,
                             slug = folder.name,
                             baseDir = "animacoes/${folder.name}",
                             fallbackImageFiles = pageNames,

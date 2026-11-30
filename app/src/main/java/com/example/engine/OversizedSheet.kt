@@ -115,7 +115,7 @@ object OversizedSheet {
     }
 
     /** Decodifica uma linha da grade por vez e entrega cada quadro com sua posição nela. */
-    private inline fun forEachFrame(
+    internal inline fun forEachFrame(
         decoder: BitmapRegionDecoder,
         frames: List<SpriteFrameRect>,
         action: (index: Int, row: Bitmap, left: Int) -> Unit,
@@ -136,7 +136,7 @@ object OversizedSheet {
     }
 
     /** Menor retângulo com pixels visíveis; um quadro vazio vira 1x1. */
-    private fun opaqueBox(row: Bitmap, left: Int, width: Int, height: Int): Rect {
+    internal fun opaqueBox(row: Bitmap, left: Int, width: Int, height: Int): Rect {
         val line = IntArray(width)
         var minX = width
         var minY = height
