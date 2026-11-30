@@ -42,8 +42,6 @@ class ShinobiBattleEngine(
         const val WORLD_W = 1800
         const val WORLD_H = 760
         const val GRAVITY = 720f
-        /** Pontos da trajetória prevista na mira (o desenho usa o mesmo passo). */
-        private const val AIM_PATH_POINTS = 34
         /** Altura no topo do campo coberta pela pílula de turno e vento, em dp. */
         private const val AIM_TOP_HUD_DP = 34f
         const val FIGHTER_GRAVITY = 940f
@@ -286,9 +284,8 @@ class ShinobiBattleEngine(
     var camFree = false
     private var camSkyPx = 0f
     private var camZoomBeforeJump: Float? = null
-    private var camZoomBeforeAim: Float? = null
-    /** Zoom do enquadramento neste puxão: só diminui, para o quadro não "respirar" com o dedo. */
-    private var aimHeldZoom: Float? = null
+    /** O jogador já ajustou o zoom com a pinça: nada mais muda o zoom por conta própria. */
+    private var userZoomed = false
 
     private var moveDir = 0
     private var viewWidthDp = 800f
@@ -341,7 +338,7 @@ class ShinobiBattleEngine(
         density = max(1f, densityVal)
         viewWidthDp = max(1f, widthPx / density)
         viewHeightDp = max(1f, heightPx / density)
-        if (!camFree) {
+        if (!userZoomed) {
             camZ = getDefaultZoom()
         }
     }
@@ -586,10 +583,9 @@ class ShinobiBattleEngine(
         emitUi(true)
     }
 
+    /** Volta a câmera para o ninja ativo, mantendo o zoom escolhido na pinça. */
     fun centerCameraOnActive() {
         camFree = false
-        camZoomBeforeAim = null
-        camZ = getDefaultZoom()
     }
 
     private fun getDefaultZoom(): Float {
@@ -627,7 +623,8 @@ class ShinobiBattleEngine(
     /** Atualiza a mira a partir do puxão (âncora = onde o polegar encostou), em dp de tela. */
     fun updateSlingshotDp(anchorX: Float, anchorY: Float, x: Float, y: Float) {
         if (!canAim()) return
-        if (sling == null) camFree = false // a câmera passa a enquadrar atirador e alvos
+        // A câmera fica parada onde o jogador deixou: puxar a mira não move nem dá zoom
+        if (sling == null) camFree = true
         sling = SlingGuide(anchorX, anchorY, x, y)
         val pull = SlingshotAim.pull(anchorX, anchorY, x, y, SlingshotAim.maxPullDp(viewHeightDp))
         // Com puxão quase nulo o ângulo é ruído: não vira o ninja
@@ -660,7 +657,7 @@ class ShinobiBattleEngine(
 
     fun setZoom(newZoom: Float) {
         camFree = true
-        camZoomBeforeAim = null
+        userZoomed = true
         val minZ = max(viewWidthDp / WORLD_W, viewHeightDp / WORLD_H)
         camZ = newZoom.coerceIn(minZ, 2.6f)
     }
@@ -2117,47 +2114,6 @@ class ShinobiBattleEngine(
             }
         }
 
-        // Mirando: enquadra atirador, alvo, trajetória e demais inimigos, longe do polegar
-        val aiming = phase == BattlePhase.AIM && sling != null
-        val guide = sling
-        if (aiming && guide != null) {
-            val baseZoom = camZoomBeforeAim ?: camZ.also { camZoomBeforeAim = it }
-            val path = predictAimPath(active)
-            val enemies = livingEnemies(active)
-            val target = enemies.minByOrNull { e -> distanceToPath(e, path) } ?: nearestEnemy(active)
-            val thumbOnRight = slingZoneOnRight()
-            val frame = AimFraming.fit(
-                shooter = active.x to active.y,
-                target = target?.let { it.x to it.y },
-                others = enemies.filter { it !== target }.map { it.x to it.y },
-                path = path,
-                viewWidthDp = viewWidthDp,
-                viewHeightDp = viewHeightDp,
-                baseZoom = min(baseZoom, aimHeldZoom ?: baseZoom),
-                minZoom = minZ,
-                thumbReserveDp = AimFraming.thumbReserveDp(
-                    guide.anchorX, thumbOnRight, viewWidthDp, SlingshotAim.maxPullDp(viewHeightDp),
-                ),
-                thumbOnRight = thumbOnRight,
-                topReserveDp = AIM_TOP_HUD_DP,
-            )
-            aimHeldZoom = frame.zoom
-            camZ += (frame.zoom - camZ) * min(1f, dt * 5f)
-            targetCamX = frame.centerX
-            targetCamY = frame.centerY
-        } else if (phase != BattlePhase.FLY) {
-            aimHeldZoom = null
-            // o zoom aberto continua durante o voo; no impacto volta logo ao que o jogador usava,
-            // para golpes, combos e perseguições não aparecerem com o ninja encolhido
-            camZoomBeforeAim?.let { previous ->
-                camZ += (previous - camZ) * min(1f, dt * 9f)
-                if (abs(previous - camZ) < 0.01f) {
-                    camZ = previous
-                    camZoomBeforeAim = null
-                }
-            }
-        }
-
         // Animations with high jumps zoom out so the ninja never leaves the screen
         val jumper = fighters.firstOrNull { f ->
             f.hp > 0 && (getFighterAnim(f)?.anchor?.cameraHeadroomPx ?: 0f) > 0f
@@ -2169,8 +2125,7 @@ class ShinobiBattleEngine(
                 max(0.05f, anchor.worldToPixelScale)
             val viewTop = jumper.y - headroom
             val viewBottom = jumper.y + 75f
-            if (camZoomBeforeJump == null) camZoomBeforeJump = camZoomBeforeAim ?: camZ
-            camZoomBeforeAim = null
+            if (camZoomBeforeJump == null) camZoomBeforeJump = camZ
             val zoomBase = camZoomBeforeJump!!
             val fitZ = max(minZ, min(zoomBase, viewHeightDp / max(1f, viewBottom - viewTop)))
             camZ += (fitZ - camZ) * min(1f, dt * 7f)
@@ -2197,37 +2152,6 @@ class ShinobiBattleEngine(
         val halfH = viewHeightDp / 2f / camZ
         camX = camX.coerceIn(halfW, max(halfW, WORLD_W - halfW))
         camY = camY.coerceIn(halfH - camSkyPx, max(halfH - camSkyPx, WORLD_H - halfH))
-    }
-
-    /** Trajetória prevista da mira atual, no mesmo passo do desenho, limitada ao mundo. */
-    private fun predictAimPath(active: FighterEntity): List<Pair<Float, Float>> {
-        val curAim = aim ?: return emptyList()
-        val origin = getLaunchOrigin(active)
-        val speed = 260f + 760f * curAim.power
-        var px = origin.first
-        var py = origin.second
-        var vx = cos(curAim.angle) * speed
-        var vy = sin(curAim.angle) * speed
-        val out = ArrayList<Pair<Float, Float>>(AIM_PATH_POINTS + 1)
-        out += px to py.coerceAtLeast(0f)
-        for (i in 0 until AIM_PATH_POINTS) {
-            for (k in 0 until 3) {
-                vx += wind.accelX / 60f
-                vy += (GRAVITY + wind.accelY) / 60f
-                px += vx / 60f
-                py += vy / 60f
-            }
-            if (px < 0f || px > WORLD_W || py > WORLD_H) break
-            // acima do céu a câmera não sobe; o ponto ainda puxa o quadro até o topo
-            out += px to py.coerceAtLeast(0f)
-        }
-        return out
-    }
-
-    private fun distanceToPath(f: FighterEntity, path: List<Pair<Float, Float>>): Float {
-        if (path.isEmpty()) return abs(f.x - fighters[turnIndex].x)
-        val cy = f.y - f.runtime.bodyHeight * 0.5f
-        return path.minOf { (x, y) -> hypot(x - f.x, y - cy) }
     }
 
     private fun render(canvas: Canvas, cw: Int, ch: Int) {
