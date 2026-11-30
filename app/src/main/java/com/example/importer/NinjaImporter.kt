@@ -5,21 +5,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.example.engine.CombatParser
 import com.example.engine.NinjaLoader
-import com.example.engine.OversizedSheet
 import com.example.engine.SpriteAnimator
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -368,101 +364,6 @@ class NinjaImporter(
         )
     }
 
-    /** Largura e altura de um PNG lidas do cabeçalho, sem decodificar a imagem. */
-    private fun readPngSize(file: File): Pair<Int, Int>? = try {
-        file.inputStream().use { ins ->
-            val hdr = ByteArray(24)
-            if (ins.read(hdr) != 24 || hdr[0] != 0x89.toByte() || hdr[1] != 0x50.toByte()) return@use null
-            fun int32(at: Int) = ((hdr[at].toInt() and 0xFF) shl 24) or ((hdr[at + 1].toInt() and 0xFF) shl 16) or
-                ((hdr[at + 2].toInt() and 0xFF) shl 8) or (hdr[at + 3].toInt() and 0xFF)
-            int32(16) to int32(20)
-        }
-    } catch (_: Exception) {
-        null
-    }
-
-    /** Sheets acima disto são reempacotados em páginas, não convertidos inteiros (cabem na memória do aparelho). */
-    private val WEBP_WHOLE_MAX_PIXELS = 16_000_000L
-    /** Lado das páginas do reempacotamento (igual ao PAGE_SIDE do OversizedSheet). */
-    private val REPACK_PAGE_SIDE = 2048
-
-    @Suppress("DEPRECATION")
-    private fun writeWebp(bitmap: Bitmap, target: File): Boolean = try {
-        val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP
-        val ok = FileOutputStream(target).use { bitmap.compress(format, 100, it) }
-        if (!ok) target.delete()
-        ok
-    } catch (_: Exception) {
-        target.delete()
-        false
-    } catch (_: OutOfMemoryError) {
-        target.delete()
-        false
-    }
-
-    /**
-     * Converte um `<anim>_spritesheet.png` em WebP sem perda. Quando o reempacotamento não se aplica,
-     * o sheet inteiro é convertido (se couber). Devolve os nomes dos arquivos gerados, ou null para manter o PNG.
-     * Reempacotado, o JSON passa a usar `textures` com um item por página.
-     */
-    private fun sheetToWebp(png: File, json: File, slug: String): List<String>? {
-        val outDir = png.parentFile ?: return null
-        val stem = png.name.dropLast(4)
-        val originalJson = try { JSONObject(json.readText()) } catch (_: Exception) { return null }
-        val parsed = try {
-            SpriteAnimator.parseSpritesheetJson(originalJson, slug, "", listOf(png.name), 1f)
-        } catch (_: Exception) {
-            return null
-        }
-
-        // OversizedSheet reduz tudo se algum quadro não couber numa página de 2048 px: aqui isso não pode acontecer
-        val fitsPage = parsed.cellWidth < REPACK_PAGE_SIDE && parsed.cellHeight < REPACK_PAGE_SIDE
-        val repacked = if (fitsPage) OversizedSheet.load(png, parsed, Long.MAX_VALUE / 4) else null
-        if (repacked != null) {
-            val pageNames = repacked.pages.indices.map { "${stem}_p$it.webp" }
-            repacked.pages.forEachIndexed { i, page ->
-                if (!writeWebp(page.bitmap, File(outDir, pageNames[i]))) return null
-            }
-            val pageFrames = repacked.pages.indices.map { JSONArray() }
-            repacked.frames.forEach { f ->
-                val obj = JSONObject()
-                obj.put("filename", f.filename)
-                obj.put("frame", JSONObject().put("x", f.x).put("y", f.y).put("w", f.w).put("h", f.h))
-                obj.put("rotated", false)
-                obj.put("trimmed", f.trimmed)
-                obj.put("spriteSourceSize", JSONObject()
-                    .put("x", f.spriteSourceSize.x).put("y", f.spriteSourceSize.y)
-                    .put("w", f.spriteSourceSize.w).put("h", f.spriteSourceSize.h))
-                obj.put("sourceSize", JSONObject().put("w", f.sourceSize.w).put("h", f.sourceSize.h))
-                f.pivotX?.let { px -> obj.put("pivot", JSONObject().put("x", px.toDouble()).put("y", (f.pivotY ?: 0f).toDouble())) }
-                obj.put("duration", f.durationMs)
-                pageFrames[f.pageIndex].put(obj)
-            }
-            val textures = JSONArray()
-            pageNames.forEachIndexed { i, name ->
-                textures.put(JSONObject().put("image", name).put("frames", pageFrames[i]))
-            }
-            val out = JSONObject()
-            originalJson.optJSONObject("meta")?.let { out.put("meta", it) }
-            originalJson.optJSONObject("animations")?.let { out.put("animations", it) }
-            out.put("textures", textures)
-            json.writeText(out.toString())
-            png.delete()
-            return pageNames
-        }
-
-        val size = readPngSize(png) ?: return null
-        if (size.first.toLong() * size.second > WEBP_WHOLE_MAX_PIXELS) return null
-        val bitmap = BitmapFactory.decodeFile(png.absolutePath) ?: return null
-        val webpName = "$stem.webp"
-        val ok = try { writeWebp(bitmap, File(outDir, webpName)) } finally { bitmap.recycle() }
-        if (!ok) return null
-        originalJson.optJSONObject("meta")?.put("image", webpName)
-        json.writeText(originalJson.toString())
-        png.delete()
-        return listOf(webpName)
-    }
-
     private fun importLegacyCharacter(
         rootPrefix: String,
         virtualPaths: Map<String, File>,
@@ -564,45 +465,6 @@ class NinjaImporter(
                 info.sheetRel = synthRel
                 warnings.add("Animação \"$folder\" sem spritesheet completo (usando frame inicial).")
             }
-        }
-
-        // Sheets grandes podem ter sido reduzidos pelo Studio sem o arquivo declarar isso (meta.scale
-        // continua "1"). Os frames/ trazem o tamanho nativo: a diferença vira worldToPixelScale,
-        // para o ninja não sair menor na perseguição.
-        for ((_, info) in animBuckets) {
-            val rel = info.jsonRel ?: continue
-            val nativeSize = info.frameRels.firstOrNull()?.second?.let { readPngSize(it) } ?: continue
-            runCatching {
-                val target = File(destDir, rel)
-                val json = JSONObject(target.readText())
-                val meta = json.optJSONObject("meta") ?: return@runCatching
-                val grid = meta.optJSONObject("grid") ?: return@runCatching
-                val cellW = grid.optInt("cellWidth", 0)
-                val cellH = grid.optInt("cellHeight", 0)
-                if (cellW <= 0 || cellH <= 0 || nativeSize.first <= 0 || nativeSize.second <= 0) return@runCatching
-                val kW = cellW.toFloat() / nativeSize.first
-                val kH = cellH.toFloat() / nativeSize.second
-                if (kW >= 0.97f || kW < 0.05f || abs(kW - kH) > 0.03f) return@runCatching
-                val anchor = meta.optJSONObject("anchor") ?: JSONObject().also { meta.put("anchor", it) }
-                anchor.put("worldToPixelScale", anchor.optDouble("worldToPixelScale", 1.0) * kW)
-                target.writeText(json.toString())
-            }
-        }
-
-        // Sheets PNG viram WebP sem perda: menos bytes para ler e decodificar a cada batalha
-        for ((folder, info) in animBuckets) {
-            val rel = info.sheetRel ?: continue
-            val jsonRel = info.jsonRel ?: continue
-            if (!rel.lowercase().endsWith("_spritesheet.png")) continue
-            val png = File(destDir, rel)
-            val json = File(destDir, jsonRel)
-            if (!png.exists() || !json.exists()) continue
-            val names = sheetToWebp(png, json, folder) ?: continue
-            val parent = rel.substringBeforeLast('/', "")
-            val newRels = names.map { if (parent.isEmpty()) it else "$parent/$it" }
-            savedRels.remove(rel)
-            savedRels.addAll(newRels)
-            info.sheetRel = newRels.first()
         }
 
         val animNames = animBuckets.filter { it.value.sheetRel != null }.keys.toList()

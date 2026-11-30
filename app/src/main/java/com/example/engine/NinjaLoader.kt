@@ -1444,8 +1444,8 @@ class NinjaLoader(
                     }
                     return@forEach
                 }
-                val sheetFile = files.firstOrNull { it.name.lowercase().let { n -> n.endsWith("_spritesheet.png") || n.endsWith("_spritesheet.webp") } }
-                    ?: files.filter { Regex(".*_spritesheet_p\\d+\\.(png|webp)").matches(it.name.lowercase()) }.minByOrNull { it.name }
+                val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") }
+                    ?: files.filter { Regex(".*_spritesheet_p\\d+\\.png").matches(it.name.lowercase()) }.minByOrNull { it.name }
                     ?: return@forEach
                 // grades grandes demais são reempacotadas em vez de reduzidas por inteiro
                 val repacked = jsonFile?.let { loadOversizedSheet(sheetFile, it, folder.name) }
