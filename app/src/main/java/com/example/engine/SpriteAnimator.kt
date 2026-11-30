@@ -40,9 +40,13 @@ object SpriteAnimator {
             return (0 until arr.length()).mapNotNull { i ->
                 val p = arr.optJSONObject(i) ?: return@mapNotNull null
                 val timeMs = if (p.has("timeMs")) p.optInt("timeMs", 0) else (p.optDouble("startTimeSec", 0.0) * 1000.0).roundToInt()
-                val rawAnchor = p.optString("anchorMode", "attacker").lowercase()
+                // o Studio grava "space" (self | target | screen | world) em vez de "anchorMode".
+                // Só o efeito de tela é mapeado: os demais seguem como antes, para não mudar o timing dos golpes.
+                val rawAnchor = p.optString("anchorMode", "").lowercase().ifBlank {
+                    if (p.optString("space").equals("screen", ignoreCase = true)) "screen" else "attacker"
+                }
                 val anchorMode = when (rawAnchor) {
-                    "target", "screen", "world", "attacker" -> rawAnchor
+                    "target", "screen", "world" -> rawAnchor
                     else -> "attacker"
                 }
                 AnimationParticleEvent(
