@@ -63,4 +63,4 @@ jobs:
             --title "Shinobi APK ${GITHUB_SHA::7}" \
             --notes "APK de debug gerado automaticamente do commit ${GITHUB_SHA}." \
             --target "$GITHUB_SHA" \
-            --latest=false
+            --latest=true
