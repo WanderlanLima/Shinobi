@@ -664,6 +664,15 @@ class ShinobiBattleEngine(
 
     /* ---------- Animation & Timeline ---------- */
 
+    /**
+     * Escala em que o corpo do ninja aparece agora: a mesma usada para desenhar a animação
+     * em andamento. Efeitos e o alcance do impacto usam esta escala, para acompanhar o corpo.
+     */
+    private fun bodyScaleOf(f: FighterEntity): Float {
+        val wps = getFighterAnim(f)?.anchor?.worldToPixelScale ?: 1f
+        return f.runtime.charWorldScale / max(0.05f, wps)
+    }
+
     /** Slug da animação de charge do ninja, se o pacote tiver uma. */
     private fun chargeSlugOf(f: FighterEntity): String? =
         f.runtime.animations.keys.firstOrNull { it.equals("charge", ignoreCase = true) }
@@ -813,7 +822,7 @@ class ShinobiBattleEngine(
                     worldY = anchorFighter.y,
                     dir = resolvedDir,
                     nativeFacing = owner.runtime.facing,
-                    charWorldScale = owner.runtime.charWorldScale,
+                    charWorldScale = bodyScaleOf(owner),
                     startMs = nowMs,
                     durationMs = max(120, sheet.durationMs).toLong(),
                     sheetAnim = sheet,
@@ -837,7 +846,7 @@ class ShinobiBattleEngine(
                     worldY = anchorFighter.y,
                     dir = resolvedDir,
                     nativeFacing = owner.runtime.facing,
-                    charWorldScale = owner.runtime.charWorldScale,
+                    charWorldScale = bodyScaleOf(owner),
                     startMs = nowMs,
                     durationMs = durMs,
                     spineData = sp,
@@ -1608,7 +1617,7 @@ class ShinobiBattleEngine(
             }
             val reachSpine = EffectRenderer.estimateForwardImpactReachSpineUnits(sp, pEv.effectAnim, sampleTimes)
             if (reachSpine != null) {
-                val reachWorld = reachSpine * att.runtime.charWorldScale
+                val reachWorld = reachSpine * bodyScaleOf(att)
                 if (reachWorld > bestReach) bestReach = reachWorld
             }
         }
