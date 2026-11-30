@@ -664,6 +664,10 @@ class ShinobiBattleEngine(
 
     /* ---------- Animation & Timeline ---------- */
 
+    /** Slug da animação de charge do ninja, se o pacote tiver uma. */
+    private fun chargeSlugOf(f: FighterEntity): String? =
+        f.runtime.animations.keys.firstOrNull { it.equals("charge", ignoreCase = true) }
+
     private fun getFighterAnim(f: FighterEntity, slug: String? = null): CompiledAnimation? {
         return f.runtime.animations[slug ?: f.animSlug]
             ?: f.runtime.animations[f.runtime.roles.idle ?: "idle"]
@@ -1938,8 +1942,11 @@ class ShinobiBattleEngine(
                 val avail = f.runtime.animations.keys
                 val idleSlug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, avail, AnimRoleKey.IDLE) ?: "idle"
                 val moveSlug = CombatParser.resolveRoleAnimationSlug(f.runtime.roles, avail, AnimRoleKey.MOVE)
-                if (f.animSlug != idleSlug && f.animSlug != moveSlug) {
-                    playFighterRole(f, AnimRoleKey.IDLE, loop = true, lockSec = 0f)
+                // quem está na vez fica na animação de charge em loop; os demais voltam ao idle
+                val onTurn = f.index == turnIndex && (phase == BattlePhase.AIM || phase == BattlePhase.AI)
+                val restSlug = (if (onTurn) chargeSlugOf(f) else null) ?: idleSlug
+                if (f.animSlug != restSlug && f.animSlug != moveSlug) {
+                    playFighterRole(f, AnimRoleKey.IDLE, loop = true, lockSec = 0f, preferredSlug = restSlug)
                     f.chaseState = null
                 }
             }
@@ -2240,15 +2247,6 @@ class ShinobiBattleEngine(
                 canvas.drawOval(f.x - 34f, f.y - 8f, f.x + 34f, f.y + 10f, strokePaint)
             }
 
-            // aura de carga de chakra em quem está na vez
-            val charging = f.index == turnIndex && f.hp > 0f && !f.silhouette &&
-                (phase == BattlePhase.AIM || phase == BattlePhase.AI)
-            val auraColor = CombatParser.NATURE_COLORS_INT[f.runtime.entry.combat.nature]
-                ?: Color.parseColor("#38BDF8")
-            if (charging) {
-                ChakraAura.drawBehind(canvas, f.x, f.y + 2f, f.runtime.bodyHeight, auraColor, nowMs)
-            }
-
             val anim = getFighterAnim(f)
             if (anim != null) {
                 val silColor = when {
@@ -2268,10 +2266,6 @@ class ShinobiBattleEngine(
                     charWorldScale = f.runtime.charWorldScale,
                     silhouetteColor = silColor,
                 )
-            }
-
-            if (charging) {
-                ChakraAura.drawFront(canvas, f.x, f.y + 2f, f.runtime.bodyHeight, auraColor, nowMs)
             }
 
             if (f.shield > 0 && f.hp > 0f) {
