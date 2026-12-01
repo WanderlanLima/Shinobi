@@ -2,9 +2,13 @@ package com.example.ui
 
 import android.content.Context
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.view.Surface
+import android.view.View
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -57,13 +61,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1373,16 +1374,15 @@ private fun CutInVideoPlayer(
     }
 
     AndroidView(
-        // MP4 não tem canal alfa: o fundo preto do vídeo é tratado como transparente.
-        // Screen com preto não altera o que está por baixo, então só o brilho do raio aparece.
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-                blendMode = BlendMode.Screen
-            },
+        modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             TextureView(ctx).apply {
+                // MP4 não tem canal alfa: o fundo preto do vídeo é tratado como transparente.
+                // Screen com preto não altera o que está por baixo, então só o brilho do raio aparece.
+                setLayerType(
+                    View.LAYER_TYPE_HARDWARE,
+                    Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN) },
+                )
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                         val mp = MediaPlayer()
