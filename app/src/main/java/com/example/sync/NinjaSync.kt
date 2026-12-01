@@ -41,6 +41,15 @@ data class NinjaCheckResult(
     val error: String? = null,
 )
 
+/** Andamento de uma instalação: qual ninja (1 de N), a mensagem e o progresso geral de 0 a 1. */
+data class NinjaInstallProgress(
+    val index: Int,
+    val total: Int,
+    val ninja: RemoteNinja,
+    val message: String,
+    val fraction: Float,
+)
+
 data class NinjaSyncResult(
     val updated: List<String>,
     val failed: List<String>,
@@ -87,7 +96,7 @@ class NinjaSync(
      */
     suspend fun install(
         ninjas: List<RemoteNinja>,
-        onProgress: (message: String, fraction: Float) -> Unit,
+        onProgress: (NinjaInstallProgress) -> Unit,
     ): NinjaSyncResult = withContext(Dispatchers.IO) {
         val installed = readInstalled()
         val updated = mutableListOf<String>()
@@ -97,14 +106,16 @@ class NinjaSync(
         for ((index, ninja) in ninjas.withIndex()) {
             val base = index.toFloat() / total
             val slice = 1f / total
+            fun report(message: String, fraction: Float) =
+                onProgress(NinjaInstallProgress(index + 1, ninjas.size, ninja, message, fraction))
             try {
-                onProgress("Baixando ${ninja.name} (${index + 1}/${ninjas.size})", base)
+                report("Baixando ${ninja.name}", base)
                 val zip = download(ninja) { pct ->
-                    onProgress("Baixando ${ninja.name}: $pct%", base + slice * 0.7f * pct / 100f)
+                    report("Baixando ${ninja.name}: $pct%", base + slice * 0.7f * pct / 100f)
                 }
-                onProgress("Preparando ${ninja.name}...", base + slice * 0.8f)
+                report("Preparando ${ninja.name}...", base + slice * 0.8f)
                 val (reports, _) = importer.importLocalFiles(listOf(zip)) { msg ->
-                    onProgress(msg, base + slice * 0.9f)
+                    report(msg, base + slice * 0.9f)
                 }
                 zip.delete()
                 val report = reports.firstOrNull()
@@ -118,7 +129,6 @@ class NinjaSync(
                 failed.add("${ninja.name}: ${e.message ?: "erro desconhecido"}")
             }
         }
-        onProgress("Concluído", 1f)
 
         NinjaSyncResult(updated = updated, failed = failed, upToDate = 0)
     }

@@ -15,8 +15,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.GameScreen
 import com.example.ui.BattleScreen
-import com.example.ui.NinjaOfferDialog
 import com.example.ui.NinjaSyncBanner
+import com.example.ui.NinjaUpdateScreen
 import com.example.ui.LoadingScreen
 import com.example.ui.MenuScreen
 import com.example.ui.SelectScreen
@@ -83,22 +83,15 @@ class MainActivity : ComponentActivity() {
                     // aviso de nova versão, por cima de qualquer tela
                     UpdatePrompt()
 
-                    // ninjas novos do release: o jogador escolhe quais baixar
-                    uiState.ninjaOffer?.let { offer ->
-                        NinjaOfferDialog(
-                            ninjas = offer,
-                            thumbnailLoader = vm::ninjaThumbnail,
-                            onDownload = vm::downloadNinjas,
-                            onLater = vm::postponeNinjaOffer,
-                        )
-                    }
-
-                    // tela de carregamento durante o download dos ninjas escolhidos
+                    // atualização automática de ninjas do release: imagem, informações e barra de progresso
                     if (uiState.ninjaDownloading) {
-                        LoadingScreen(
+                        NinjaUpdateScreen(
+                            ninja = uiState.ninjaDownloadCurrent,
+                            thumbnail = uiState.ninjaDownloadThumb,
+                            index = uiState.ninjaDownloadIndex,
+                            total = uiState.ninjaDownloadTotal,
                             progress = uiState.ninjaDownloadProgress,
-                            label = "Baixando ninjas",
-                            detail = uiState.ninjaDownloadMessage,
+                            message = uiState.ninjaDownloadMessage,
                         )
                     }
 

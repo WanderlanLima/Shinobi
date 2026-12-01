@@ -41,10 +41,12 @@ data class ShinobiAppUiState(
     /** Sincronização com o release de ninjas (roda sozinha ao abrir o app). */
     val syncBusy: Boolean = false,
     val syncMessage: String? = null,
-    /** Ninjas novos do release aguardando a escolha do jogador (null = nada a oferecer). */
-    val ninjaOffer: List<RemoteNinja>? = null,
-    /** Download escolhido em andamento: mostra a tela de carregamento. */
+    /** Atualização automática de ninjas em andamento: mostra a tela de atualização. */
     val ninjaDownloading: Boolean = false,
+    val ninjaDownloadCurrent: RemoteNinja? = null,
+    val ninjaDownloadThumb: ImageBitmap? = null,
+    val ninjaDownloadIndex: Int = 0,
+    val ninjaDownloadTotal: Int = 0,
     val ninjaDownloadMessage: String? = null,
     val ninjaDownloadProgress: Float = 0f,
     val loadingMatch: Boolean = false,
@@ -105,8 +107,8 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Ao abrir o app: verifica o release e, se houver ninjas novos, abre a tela de escolha.
-     * Nada é baixado aqui. Se o jogador tocar em "Agora não", a verificação roda de novo na próxima abertura.
+     * Ao abrir o app: verifica o release e, se houver ninjas novos ou atualizados,
+     * baixa todos automaticamente, sem pedir aprovação. A tela de atualização mostra o andamento.
      */
     fun startNinjaSync() {
         if (_uiState.value.syncBusy || _uiState.value.ninjaDownloading) return
@@ -117,57 +119,64 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
             } catch (t: Throwable) {
                 NinjaCheckResult(emptyList(), t.message ?: "erro")
             }
-            _uiState.update {
-                it.copy(
-                    syncBusy = false,
-                    syncMessage = check.error,
-                    ninjaOffer = check.pending.takeIf { p -> p.isNotEmpty() },
-                )
-            }
+            _uiState.update { it.copy(syncBusy = false, syncMessage = check.error) }
+            if (check.pending.isNotEmpty()) installNinjas(check.pending)
         }
     }
 
-    /** Baixa os ninjas escolhidos (ou todos) com a tela de carregamento e recarrega o elenco. */
-    fun downloadNinjas(selected: List<RemoteNinja>) {
-        if (selected.isEmpty() || _uiState.value.ninjaDownloading) return
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    ninjaOffer = null,
-                    ninjaDownloading = true,
-                    ninjaDownloadProgress = 0f,
-                    ninjaDownloadMessage = "Preparando downloads...",
-                )
-            }
-            val result = try {
-                sync.install(selected) { msg, fraction ->
-                    _uiState.update { it.copy(ninjaDownloadMessage = msg, ninjaDownloadProgress = fraction) }
+    /** Baixa e instala os ninjas pendentes, mostrando a tela de atualização, e recarrega o elenco. */
+    private suspend fun installNinjas(ninjas: List<RemoteNinja>) {
+        _uiState.update {
+            it.copy(
+                ninjaDownloading = true,
+                ninjaDownloadCurrent = null,
+                ninjaDownloadThumb = null,
+                ninjaDownloadIndex = 0,
+                ninjaDownloadTotal = ninjas.size,
+                ninjaDownloadProgress = 0f,
+                ninjaDownloadMessage = "Preparando atualização...",
+            )
+        }
+        // miniaturas antes da instalação, para a tela mostrar a imagem de cada ninja
+        val thumbs = ninjas.associate { it.id to ninjaThumbnail(it) }
+        val result = try {
+            sync.install(ninjas) { p ->
+                _uiState.update {
+                    it.copy(
+                        ninjaDownloadCurrent = p.ninja,
+                        ninjaDownloadThumb = thumbs[p.ninja.id],
+                        ninjaDownloadIndex = p.index,
+                        ninjaDownloadTotal = p.total,
+                        ninjaDownloadMessage = p.message,
+                        ninjaDownloadProgress = p.fraction,
+                    )
                 }
-            } catch (t: Throwable) {
-                NinjaSyncResult(emptyList(), listOf(t.message ?: "erro"), 0)
             }
-            if (result.updated.isNotEmpty()) {
-                uiBitmapCache.evictAll()
-                val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
-                _uiState.update { it.copy(roster = nextRoster, detectedRepoUrl = detected) }
-            }
-            val message = when {
-                result.failed.isNotEmpty() -> "Falha em: " + result.failed.joinToString("; ")
-                result.updated.isNotEmpty() -> "Ninjas instalados: " + result.updated.joinToString(", ")
-                else -> null
-            }
-            _uiState.update {
-                it.copy(ninjaDownloading = false, ninjaDownloadMessage = null, syncMessage = message)
-            }
+        } catch (t: Throwable) {
+            NinjaSyncResult(emptyList(), listOf(t.message ?: "erro"), 0)
+        }
+        if (result.updated.isNotEmpty()) {
+            uiBitmapCache.evictAll()
+            val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
+            _uiState.update { it.copy(roster = nextRoster, detectedRepoUrl = detected) }
+        }
+        val message = when {
+            result.failed.isNotEmpty() -> "Falha em: " + result.failed.joinToString("; ")
+            result.updated.isNotEmpty() -> "Ninjas atualizados: " + result.updated.joinToString(", ")
+            else -> null
+        }
+        _uiState.update {
+            it.copy(
+                ninjaDownloading = false,
+                ninjaDownloadCurrent = null,
+                ninjaDownloadThumb = null,
+                ninjaDownloadMessage = null,
+                syncMessage = message,
+            )
         }
     }
 
-    /** "Agora não": fecha a escolha. Os ninjas continuam pendentes e a tela volta na próxima abertura. */
-    fun postponeNinjaOffer() {
-        _uiState.update { it.copy(ninjaOffer = null) }
-    }
-
-    /** Miniatura do ninja (artes/08_avatar) para a tela de escolha. */
+    /** Miniatura do ninja (artes/08_avatar) para a tela de atualização. */
     suspend fun ninjaThumbnail(ninja: RemoteNinja): ImageBitmap? = withContext(Dispatchers.IO) {
         sync.thumbFile(ninja)?.let { file ->
             BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
