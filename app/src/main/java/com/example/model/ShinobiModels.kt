@@ -245,6 +245,15 @@ data class RawSkillEntry(
     val chaseTriggers: List<String> = emptyList(),
     val appliedEffects: List<String> = emptyList(),
     val iconFile: String? = null,
+    /** Modificadores de atributo da fase 1 (exportados pelo Studio). */
+    val modifiers: List<RawPassiveModifier> = emptyList(),
+    /** true só quando todos os efeitos da passiva estão na fase 1; passiva parcial não é aplicada. */
+    val modifiersComplete: Boolean = false,
+)
+
+data class RawPassiveModifier(
+    val attr: String,
+    val valor: Double,
 )
 
 data class RawChaseComboLink(

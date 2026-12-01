@@ -386,6 +386,14 @@ class NinjaLoader(
                 chaseTriggers = strs(o.optJSONArray("chaseTriggers")),
                 appliedEffects = strs(o.optJSONArray("appliedEffects")),
                 iconFile = o.optString("iconFile").takeIf { it.isNotBlank() },
+                modifiers = o.optJSONArray("modifiers")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        arr.optJSONObject(i)?.let { m ->
+                            RawPassiveModifier(attr = m.optString("attr"), valor = m.optDouble("valor", 0.0))
+                        }
+                    }
+                }.orEmpty(),
+                modifiersComplete = o.optBoolean("modifiersComplete", false),
             )
         }
 

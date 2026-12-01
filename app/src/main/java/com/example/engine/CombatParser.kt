@@ -1,6 +1,7 @@
 package com.example.engine
 
 import android.graphics.Color
+import com.example.BuildConfig
 import com.example.model.*
 import java.text.Normalizer
 
@@ -309,9 +310,15 @@ object CombatParser {
         val computedBaseDmg = kotlin.math.round(
             minOf(34.0, maxOf(20.0, 24.0 + ((displayAtk - 500.0) / 85.0)))
         ).toInt()
-        val maxHp = overrideMaxHp ?: computedMaxHp
-        val baseDmg = overrideBaseDmg ?: computedBaseDmg
-        val critChance = minOf(0.35f, maxOf(0.08f, ((bs?.crit ?: 100.0) / 1000.0).toFloat()))
+        // Passivas da fase 1 (só na build de desenvolvimento até validar no jogo).
+        // Overrides explícitos (ex.: modos especiais) continuam tendo prioridade e não recebem bônus.
+        val bonus = PassiveRules.bonusesFor(passives, enabled = BuildConfig.IS_DEV)
+        val maxHp = overrideMaxHp
+            ?: kotlin.math.round(computedMaxHp * (1.0 + bonus.hpRate)).toInt()
+        val baseDmg = overrideBaseDmg
+            ?: kotlin.math.round(computedBaseDmg * (1.0 + bonus.attackRate)).toInt()
+        val critChance = minOf(0.35f, maxOf(0.08f, ((bs?.crit ?: 100.0) / 1000.0).toFloat())) +
+            bonus.critAdd.toFloat()
 
         val rawAttack = pickSkillEntry(skillsMap, listOf("attack", "atk", "ataque normal"))
         val rawSkill = pickSkillEntry(skillsMap, listOf("skill", "habilidade", "skill1"))
