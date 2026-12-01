@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -79,8 +80,28 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     private val uiBitmapCache = object : LruCache<String, UiBitmapPage>(48) {}
 
     init {
+        applyOneTimeNinjaReset()
         refreshRoster()
         startNinjaSync()
+    }
+
+    /**
+     * Limpeza única: apaga os ninjas instalados neste aparelho (os 4 atuais) e zera o controle de versões.
+     * Depois disso, só o que for publicado de novo no release aparece na tela de escolha.
+     * A flag impede que isso rode de novo nas próximas aberturas.
+     */
+    private fun applyOneTimeNinjaReset() {
+        val syncPrefs = getApplication<Application>().getSharedPreferences("ninja_sync", Context.MODE_PRIVATE)
+        if (syncPrefs.getBoolean(KEY_RESET_ALL_V1, false)) return
+        storage.listImportedNinjas().forEach { storage.deleteImportedNinja(it.id) }
+        syncPrefs.edit()
+            .remove("installed_versions_v1")
+            .putBoolean(KEY_RESET_ALL_V1, true)
+            .apply()
+    }
+
+    private companion object {
+        const val KEY_RESET_ALL_V1 = "reset_all_v1"
     }
 
     /**
