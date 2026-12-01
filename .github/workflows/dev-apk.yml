@@ -1,0 +1,87 @@
+name: Dev APK
+
+# Canal de desenvolvimento: a cada push na branch dev, gera o APK de dev e publica uma
+# pré-release "dev-<sha>". O app de desenvolvimento encontra essa release pelo próprio jogo.
+# Pré-releases não aparecem em releases/latest, então o app principal não é afetado.
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dev-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      # Mesma chave de assinatura do build principal: o Android só atualiza por cima
+      # se o APK estiver assinado com a mesma chave.
+      - name: Preparar keystore de assinatura
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > debug.keystore
+          else
+            echo "::warning::Segredo DEBUG_KEYSTORE_B64 ausente: as atualizações não vão instalar por cima."
+            keytool -genkeypair -v -keystore debug.keystore -storepass android \
+              -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Compilar APK de desenvolvimento
+        env:
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Renomear APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/ShinobiDEV-${GITHUB_SHA::7}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shinobi-dev-apk
+          path: out/*.apk
+          retention-days: 14
+
+      - name: Publicar pré-release de desenvolvimento
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="dev-${GITHUB_SHA::7}"
+          gh release create "$TAG" out/*.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Shinobi DEV ${GITHUB_SHA::7}" \
+            --notes "APK de desenvolvimento gerado automaticamente do commit ${GITHUB_SHA} (branch dev)."
+
+      - name: Manter só as 5 pré-releases de dev mais recentes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[] | select(.tagName | startswith("dev-")) | .tagName' \
+            | tail -n +6 \
+            | while read -r tag; do
+                echo "Removendo $tag"
+                gh release delete "$tag" --yes --cleanup-tag
+              done

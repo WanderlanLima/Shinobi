@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -32,24 +33,44 @@ object AppUpdater {
 
     /**
      * SHA curto do build instalado, ou null em builds locais (sem CI).
-     * O app de desenvolvimento (IS_DEV) não se atualiza pelas releases: senão ofereceria
-     * instalar o APK principal ao lado dele.
+     * O canal fica separado por tipo de build: o app estável só vê as releases "apk-" marcadas
+     * como última release; o app de desenvolvimento (IS_DEV) só vê as pré-releases "dev-".
+     * Assim uma release de dev nunca é oferecida ao app principal, e vice-versa.
      */
     private fun installedSha(): String? =
-        if (BuildConfig.IS_DEV) null
-        else BuildConfig.BUILD_SHA.takeIf { it != "dev" && it.length >= 7 }?.take(7)
+        BuildConfig.BUILD_SHA.takeIf { it != "dev" && it.length >= 7 }?.take(7)
+
+    private fun tagPrefix(): String = if (BuildConfig.IS_DEV) "dev-" else "apk-"
+
+    private fun releasesUrl(): String =
+        if (BuildConfig.IS_DEV) "https://api.github.com/repos/$REPO/releases?per_page=30"
+        else "https://api.github.com/repos/$REPO/releases/latest"
+
+    /** Escolhe a release do canal: a mais nova com a tag do canal (e pré-release, no caso de dev). */
+    private fun pickRelease(body: String): JSONObject? {
+        if (!BuildConfig.IS_DEV) return JSONObject(body)
+        val list = JSONArray(body)
+        for (i in 0 until list.length()) {
+            val release = list.getJSONObject(i)
+            if (release.optBoolean("prerelease") &&
+                release.optString("tag_name").startsWith(tagPrefix())
+            ) return release
+        }
+        return null
+    }
 
     /** Devolve a atualização, ou null se estiver em dia, sem release ou sem rede. */
     suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
         val current = installedSha() ?: return@withContext null
         val request = Request.Builder()
-            .url("https://api.github.com/repos/$REPO/releases/latest")
+            .url(releasesUrl())
             .header("Accept", "application/vnd.github+json")
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@withContext null
-            val json = JSONObject(response.body?.string() ?: return@withContext null)
-            val sha = json.optString("tag_name").removePrefix("apk-")
+            val json = pickRelease(response.body?.string() ?: return@withContext null)
+                ?: return@withContext null
+            val sha = json.optString("tag_name").removePrefix(tagPrefix())
             if (sha.length < 7 || sha.take(7) == current) return@withContext null
             val assets = json.optJSONArray("assets") ?: return@withContext null
             for (i in 0 until assets.length()) {
