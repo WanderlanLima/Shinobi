@@ -70,6 +70,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   androidResources {
     noCompress += listOf("mp4", "mp3", "ogg", "wav")
