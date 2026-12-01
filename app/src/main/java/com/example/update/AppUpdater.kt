@@ -30,9 +30,14 @@ object AppUpdater {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    /** SHA curto do build instalado, ou null em builds locais (sem CI). */
+    /**
+     * SHA curto do build instalado, ou null em builds locais (sem CI).
+     * O app de desenvolvimento (IS_DEV) não se atualiza pelas releases: senão ofereceria
+     * instalar o APK principal ao lado dele.
+     */
     private fun installedSha(): String? =
-        BuildConfig.BUILD_SHA.takeIf { it != "dev" && it.length >= 7 }?.take(7)
+        if (BuildConfig.IS_DEV) null
+        else BuildConfig.BUILD_SHA.takeIf { it != "dev" && it.length >= 7 }?.take(7)
 
     /** Devolve a atualização, ou null se estiver em dia, sem release ou sem rede. */
     suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {

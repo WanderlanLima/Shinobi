@@ -20,6 +20,7 @@ android {
     versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
     versionName = "1.0"
     buildConfigField("String", "BUILD_SHA", "\"${System.getenv("BUILD_SHA") ?: "dev"}\"")
+    buildConfigField("boolean", "IS_DEV", "false")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -55,6 +56,11 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+      // Identidade de desenvolvimento: o APK debug desta branch instala ao lado do app principal
+      // (pacote com sufixo ".dev", nome "Shinobi DEV" e ícone vermelho com a faixa DEV).
+      applicationIdSuffix = ".dev"
+      resValue("string", "app_name", "Shinobi DEV")
+      buildConfigField("boolean", "IS_DEV", "true")
     }
   }
   compileOptions {
