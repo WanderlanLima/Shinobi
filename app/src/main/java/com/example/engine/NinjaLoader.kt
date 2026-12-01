@@ -39,6 +39,8 @@ class NinjaLoader(
         const val LOW_MEMORY_SHEET_DIM = 2048
         /** O Canvas do Android recusa desenhar bitmaps perto de 100 MB. */
         private const val MAX_BITMAP_BYTES = 90L * 1024 * 1024
+        /** Redução usada só para descobrir se uma textura de efeito tem alfa pré-multiplicado. */
+        private const val EFFECT_PROBE_SAMPLE = 4
         private const val FULL_QUALITY_MIN_RAM = 3_500_000_000L
         /**
          * Pixels por animação remontada de frames/ (gravada com até 12 MP na importação). A
@@ -190,13 +192,15 @@ class NinjaLoader(
 
             fun decodeAt(sample: Int): Bitmap? {
                 if (!effectTexture) return decode(sample, true)
-                val raw = decode(sample, false) ?: return null
-                if (isPremultipliedTexture(raw)) {
+                // a sonda lê uma versão reduzida da mesma imagem: o tipo de alfa é o mesmo,
+                // e a textura inteira é decodificada uma única vez
+                val probe = decode(if (sample > EFFECT_PROBE_SAMPLE) sample else EFFECT_PROBE_SAMPLE, false)
+                val premultiplied = probe != null && isPremultipliedTexture(probe)
+                probe?.recycle()
+                if (premultiplied) {
                     // só muda a interpretação: os pixels gravados permanecem intactos
-                    raw.isPremultiplied = true
-                    return raw
+                    return decode(sample, false)?.also { it.isPremultiplied = true }
                 }
-                raw.recycle()
                 return decode(sample, true)
             }
 

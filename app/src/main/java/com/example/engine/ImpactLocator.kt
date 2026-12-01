@@ -92,14 +92,17 @@ object ImpactLocator {
         return histogram.size / 2f
     }
 
-    /** Momentos da animação em que vale procurar a explosão. */
+    /**
+     * Momentos da animação em que vale procurar a explosão.
+     * Com `impactMs` marcado pelo Studio, mede só no instante do golpe: é ali que o Studio
+     * calcula o alcance (impactReachPx). Quadros depois do golpe mostram a explosão já crescida
+     * e deslocada, e o ninja pararia longe demais do alvo.
+     */
     fun sampleTimesMs(durationMs: Int, impactMs: List<Int>?): List<Int> {
         val duration = max(1, durationMs)
         val marked = impactMs.orEmpty().filter { it in 0 until duration }
         if (marked.isNotEmpty()) {
-            return marked.flatMap { listOf(it, it + 80, it + 160) }
-                .map { it.coerceAtMost(duration - 1) }
-                .distinct()
+            return marked.map { it.coerceAtMost(duration - 1) }.distinct()
         }
         return (0 until 24).map { (duration * (0.15f + 0.75f * it / 23f)).toInt() }.distinct()
     }
