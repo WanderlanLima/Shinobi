@@ -1,5 +1,6 @@
 package com.example.engine.rules
 
+import com.example.model.NatureKey
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -10,7 +11,8 @@ import kotlin.random.Random
  * tiro, custo e multiplicadores das técnicas e ganho de chakra. A mira é representada por
  * chances iguais para todos (acertar o corpo, acertar a parte de cima = crítico), sem física:
  * o simulador mede se os NÚMEROS de um ninja o deixam forte ou fraco demais. Vento, terreno e
- * física são avaliados jogando no app DEV. Em duelo 1 contra 1 não há segundo inimigo para o
+ * física são avaliados jogando no app DEV. Dos elementos entram a vantagem (±dano) e o chão
+ * em chamas do Fogo (com uma chance de o alvo ficar nele); quique, velocidade e vento são física. Em duelo 1 contra 1 não há segundo inimigo para o
  * tiro que atravessa ou para a área; o efeito da área aparece nos tiros que caem perto.
  *
  * Por enquanto ele não considera combos de perseguição nem efeitos (chamas, veneno...),
@@ -29,6 +31,8 @@ class BattleSimulator(
         val splashChance: Float = 0.3f,
         /** O mesmo, para o ataque normal de área (explosão maior). */
         val areaSplashChance: Float = 0.5f,
+        /** Chance de o alvo ainda estar no chão em chamas no começo do turno dele. */
+        val fireStayChance: Float = 0.5f,
         /** Chance de usar a habilidade quando há chakra (igual à do computador do jogo). */
         val skillUseChance: Float = 0.45f,
         val maxRounds: Int = 50,
@@ -43,6 +47,7 @@ class BattleSimulator(
         val maxHp: Int,
         val baseDmg: Int,
         val attackShape: ShotShape = ShotShape.SINGLE,
+        val nature: NatureKey? = null,
     )
 
     data class NinjaResult(
@@ -71,6 +76,7 @@ class BattleSimulator(
             maxHp = it.maxHp ?: DEFAULT_HP,
             baseDmg = it.baseDmg ?: DEFAULT_DMG,
             attackShape = it.shapes.attack,
+            nature = BalanceApplier.natureOf(it.nature),
         )
     }
 
@@ -107,6 +113,18 @@ class BattleSimulator(
     private class State(val f: Fighter) {
         var hp = f.maxHp.toFloat()
         var chakra = 0f
+        /** Turnos que ainda pode começar no chão em chamas. */
+        var fireTurns = 0
+    }
+
+    private fun advantage(att: Fighter, def: Fighter): Float {
+        val a = att.nature ?: return 1f
+        val d = def.nature ?: return 1f
+        return ElementEffects.advantage(a, d, table.rules.elements)
+    }
+
+    private fun ignite(att: Fighter, foe: State) {
+        if (att.nature == NatureKey.FIRE) foe.fireTurns = table.rules.elements.fireTurns
     }
 
     /** Devolve o vencedor (0 = a, 1 = b, -1 = empate) e quantos turnos do vencedor foram jogados. */
@@ -119,7 +137,13 @@ class BattleSimulator(
             val me = players[turn]
             val foe = players[1 - turn]
             ownTurns[turn]++
+            if (me.fireTurns > 0) {
+                me.fireTurns--
+                if (random.nextFloat() < settings.fireStayChance) me.hp -= table.rules.elements.fireDamage
+                if (me.hp <= 0f) return (1 - turn) to ownTurns[1 - turn]
+            }
             me.chakra = rules.chakraAtTurnStart(me.chakra, sealed = false)
+            val adv = advantage(me.f, foe.f)
 
             val choice = when {
                 me.chakra >= CombatRules.CHAKRA_MAX -> Choice.ULTIMATE
@@ -133,7 +157,8 @@ class BattleSimulator(
                     Choice.SKILL -> table.rules.skillMultiplier
                     Choice.ATTACK -> 1f
                 }
-                foe.hp -= rules.strikeDamage(me.f.baseDmg, mult, crit)
+                foe.hp -= rules.strikeDamage(me.f.baseDmg, mult, crit, adv)
+                ignite(me.f, foe)
                 me.chakra = when (choice) {
                     Choice.ULTIMATE -> 0f
                     Choice.SKILL -> rules.chakraAfterSkill(me.chakra, table.rules.skillCost)
@@ -142,7 +167,10 @@ class BattleSimulator(
             } else {
                 // Errar não gasta chakra (a técnica só é usada quando acerta), como no jogo.
                 val splash = if (me.f.attackShape == ShotShape.AREA) settings.areaSplashChance else settings.splashChance
-                if (random.nextFloat() < splash) foe.hp -= rules.splashDamage(me.f.baseDmg)
+                if (random.nextFloat() < splash) {
+                    foe.hp -= rules.splashDamage(me.f.baseDmg, adv)
+                    ignite(me.f, foe)
+                }
                 me.chakra = rules.chakraAfterMiss(me.chakra, sealed = false)
             }
             if (foe.hp <= 0f) return turn to ownTurns[turn]

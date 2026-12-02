@@ -28,6 +28,9 @@ object BalanceApplier {
         NatureKey.THUNDER to "Relâmpago",
     )
 
+    /** Elemento pelo nome usado na tabela ("fogo", "agua"...), ou null. */
+    fun natureOf(name: String?): NatureKey? = name?.let { NATURE_BY_NAME[it] }
+
     fun apply(kit: DynamicCombatKit, ninjaId: String, table: BalanceTable): DynamicCombatKit {
         val rules = table.rules
         val row = table.ninjas[ninjaId]

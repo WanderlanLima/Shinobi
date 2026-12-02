@@ -14,6 +14,18 @@
     "danoChamas": 5,
     "danoVeneno": 4
   },
+  "elementos": {
+    "vantagem": 0.1,
+    "ventoSenteVento": 0.5,
+    "relampagoVelocidade": 1.12,
+    "relampagoGravidade": 0.85,
+    "aguaQuiques": 1,
+    "aguaForcaQuique": 0.55,
+    "fogoTurnos": 2,
+    "fogoDano": 4,
+    "fogoRaio": 80,
+    "terraCratera": 1.5
+  },
   "ninjas": {
     "vdfno_100681": {
       "nome": "Hagoromo Otsutsuki [Jovem]",
@@ -84,7 +96,7 @@
     "vdfno_100515": {
       "nome": "Obito Uchiha [Conexão da Dez Caudas]",
       "elemento": "fogo",
-      "vida": 118,
+      "vida": 104,
       "dano": 20,
       "formatos": {
         "ataque": "area",

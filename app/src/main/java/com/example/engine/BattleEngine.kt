@@ -18,6 +18,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.engine.rules.BalanceStore
 import com.example.engine.rules.CombatRules
+import com.example.engine.rules.ElementEffects
 import com.example.engine.rules.ShotShape
 import com.example.model.*
 import kotlin.math.PI
@@ -56,6 +57,8 @@ class ShinobiBattleEngine(
         const val AREA_MISS_RADIUS = 130f
         private const val AREA_FX_SEC = 0.45f
         private const val LINE_FX_SPACING = 60f
+        /** Altura (acima/abaixo dos pés) em que o chão em chamas alcança alguém. */
+        private const val FIRE_ZONE_HEIGHT = 70f
         const val MAX_ROUNDS_TEAM = 90
         const val MAX_TEAM_CHAIN = 9
         const val SPAWN_MARGIN = BattleGeometry.SPAWN_MARGIN
@@ -224,6 +227,8 @@ class ShinobiBattleEngine(
         var vy: Float,
         val actionChoice: ActionChoice,
         val trail: MutableList<Pair<Float, Float>> = mutableListOf(),
+        /** Quiques que ainda restam (tiro de Água). */
+        var bouncesLeft: Int = 0,
     )
 
     private data class AimState(val angle: Float, val power: Float)
@@ -250,6 +255,19 @@ class ShinobiBattleEngine(
 
     /** Regras de chakra e dano da tabela de equilíbrio em uso quando a batalha começou. */
     private val combatRules = CombatRules(BalanceStore.current.rules)
+    private val elementRules = BalanceStore.current.rules.elements
+
+    /** Chão em chamas deixado pelos tiros de Fogo. */
+    private data class FireZone(val x: Float, val y: Float, val radius: Float, var turnsLeft: Int, var emitClock: Float = 0f)
+    private val fireZones = mutableListOf<FireZone>()
+
+    private fun motionOf(f: FighterEntity): ProjectilePhysics.Motion =
+        ElementEffects.motionFor(f.runtime.entry.combat.nature, elementRules)
+
+    private fun advantageOf(att: FighterEntity, def: FighterEntity): Float =
+        ElementEffects.advantage(att.runtime.entry.combat.nature, def.runtime.entry.combat.nature, elementRules)
+
+    private val solidCheck: (Float, Float) -> Boolean = { x, y -> isSolid(x, y) }
 
     private val terrainBitmap: Bitmap = Bitmap.createBitmap(WORLD_W, WORLD_H, Bitmap.Config.ARGB_8888)
     private val terrainCanvas: Canvas = Canvas(terrainBitmap)
@@ -1170,6 +1188,7 @@ class ShinobiBattleEngine(
             active.hp = max(0f, active.hp - dot)
             pushCallout("Veneno -$dot", active.x, active.y - active.runtime.bodyHeight - 18f, Color.parseColor("#A855F7"))
         }
+        applyFireZones(active)
         if (active.slow > 0) active.slow--
         if (active.seal > 0) active.seal--
 
@@ -1240,6 +1259,8 @@ class ShinobiBattleEngine(
         var bestAngle = (-PI * 0.72).toFloat()
         var bestPower = 0.7f
         var bestDist = 1e9f
+        // O computador mira com a física do próprio elemento (quique, vento, velocidade).
+        val motion = motionOf(fighters[turnIndex])
         for (i in 0 until 130) {
             val right = tx > origin.first
             val angle = if (right) {
@@ -1249,12 +1270,12 @@ class ShinobiBattleEngine(
             }
             val power = 0.28f + Random.nextFloat() * 0.72f
             // Mesma física do tiro de verdade: o computador prevê exatamente o que vai acontecer.
-            val s = ProjectilePhysics.launch(origin.first, origin.second, angle, power)
+            val s = ProjectilePhysics.launch(origin.first, origin.second, angle, power, motion)
             var minDist = 1e9f
             for (step in 0 until AI_SIM_STEPS) {
-                ProjectilePhysics.step(s, wind)
+                val contact = ProjectilePhysics.advance(s, wind, motion, solidCheck)
                 minDist = min(minDist, hypot(s.x - tx, s.y - ty))
-                if (isSolid(s.x, s.y) || s.y > WORLD_H + 180f) break
+                if (contact == ProjectilePhysics.Contact.LANDED || s.y > WORLD_H + 180f) break
             }
             if (minDist < bestDist) {
                 bestAngle = angle
@@ -1298,13 +1319,14 @@ class ShinobiBattleEngine(
         )
         spawnMuzzleBurst(origin.first, origin.second, currentAim.angle, f.runtime.entry.combat.nature)
         audioEngine.playSynth(SynthKind.LAUNCH)
-        val launch = ProjectilePhysics.launch(origin.first, origin.second, currentAim.angle, currentAim.power)
+        val launch = ProjectilePhysics.launch(origin.first, origin.second, currentAim.angle, currentAim.power, motionOf(f))
         projectile = Projectile(
             x = launch.x,
             y = launch.y,
             vx = launch.vx,
             vy = launch.vy,
             actionChoice = f.armedAction,
+            bouncesLeft = launch.bouncesLeft,
         )
         projectileClock = 0f
         phase = BattlePhase.FLY
@@ -1362,6 +1384,54 @@ class ShinobiBattleEngine(
         }
     }
 
+    /** Tiro de Fogo: o chão onde caiu (ou onde estava o alvo) fica em chamas. */
+    private fun igniteGround(att: FighterEntity, x: Float, y: Float) {
+        if (att.runtime.entry.combat.nature != NatureKey.FIRE) return
+        if (elementRules.fireTurns <= 0 || elementRules.fireDamage <= 0) return
+        // "N turnos" = N turnos de cada ninja vivo.
+        val turns = elementRules.fireTurns * fighters.count { it.hp > 0f }
+        fireZones.add(FireZone(x, y, elementRules.fireRadius, turns))
+    }
+
+    /** Começo do turno: queima quem está no chão em chamas e apaga as zonas que acabaram. */
+    private fun applyFireZones(active: FighterEntity) {
+        if (fireZones.isEmpty()) return
+        val burning = active.hp > 0f && fireZones.any { z ->
+            abs(active.x - z.x) < z.radius && abs(active.y - z.y) < FIRE_ZONE_HEIGHT
+        }
+        if (burning) {
+            val dot = elementRules.fireDamage
+            active.hp = max(0f, active.hp - dot)
+            active.hitFlash = 0.15f
+            pushCallout("Chão em chamas -$dot", active.x, active.y - active.runtime.bodyHeight - 30f, Color.parseColor("#F97316"))
+            dmgNumbers.add(
+                DamageNumber(active.x, active.y - active.runtime.bodyHeight - 10f, "-$dot", 1.2f, false, false, Color.parseColor("#F97316"))
+            )
+        }
+        fireZones.forEach { it.turnsLeft-- }
+        fireZones.removeAll { it.turnsLeft <= 0 }
+    }
+
+    /** Chamas subindo das zonas em chamas. */
+    private fun updateFireZones(dt: Float) {
+        for (z in fireZones) {
+            z.emitClock -= dt
+            if (z.emitClock > 0f) continue
+            z.emitClock = 0.07f
+            repeat(2) {
+                val px = z.x + (Random.nextFloat() * 2f - 1f) * z.radius
+                particles.add(
+                    SimpleParticle(
+                        "circle", px, z.y - 4f,
+                        (Random.nextFloat() - 0.5f) * 30f, -60f - Random.nextFloat() * 70f, -20f,
+                        0.55f, 0.55f, 3f + Random.nextFloat() * 3f,
+                        color = if (Random.nextBoolean()) Color.parseColor("#F97316") else Color.parseColor("#FDE047"),
+                    )
+                )
+            }
+        }
+    }
+
     private fun applySecondaryHit(att: FighterEntity, target: FighterEntity, damage: Int) {
         target.hp = max(0f, target.hp - damage)
         target.hitFlash = 0.15f
@@ -1390,9 +1460,11 @@ class ShinobiBattleEngine(
         if (hitFighter == null) {
             // Errar não usa a técnica: vale o formato do ataque normal (área explode maior).
             val areaShot = att.runtime.entry.combat.attack.shape == ShotShape.AREA
-            val craterR = if (areaShot) 48f else 34f
+            val earth = nature == NatureKey.EARTH
+            val craterR = (if (areaShot) 48f else 34f) * (if (earth) elementRules.earthCrater else 1f)
             val splashRadius = if (areaShot) AREA_MISS_RADIUS else craterR + 34f
             carveCrater(x, y, craterR)
+            igniteGround(att, x, y)
             spawnTerrainBurst(x, y, false, nature)
             shake = max(shake, 0.14f)
             for (f in fighters) {
@@ -1400,7 +1472,10 @@ class ShinobiBattleEngine(
                 if (teamSize > 1 && f.team == att.team && f !== att) continue
                 val dist = hypot(x - f.x, y - (f.y - f.runtime.bodyHeight * 0.5f))
                 if (dist < splashRadius) {
-                    val splashDmg = combatRules.splashDamage(att.runtime.entry.combat.baseDmg)
+                    val splashDmg = combatRules.splashDamage(
+                        att.runtime.entry.combat.baseDmg,
+                        if (f === att) 1f else advantageOf(att, f),
+                    )
                     f.hp = max(0f, f.hp - splashDmg)
                     f.hitFlash = 0.15f
                     dmgNumbers.add(
@@ -1451,11 +1526,20 @@ class ShinobiBattleEngine(
             ActionChoice.ATTACK -> att.runtime.entry.combat.attack
         }
         // Atravessa / área: os outros inimigos pegos levam uma fração do golpe, já no impacto.
-        val secondaryDamage = combatRules.secondaryDamage(
+        val primaryNoCrit =
             combatRules.strikeDamage(att.runtime.entry.combat.baseDmg, specForChoice.damageMultiplier, isCrit = false)
-        )
         for (other in secondaryTargets(att, hitFighter, specForChoice.shape, x, y, flight)) {
-            applySecondaryHit(att, other, secondaryDamage)
+            applySecondaryHit(att, other, combatRules.secondaryDamage(primaryNoCrit, advantageOf(att, other)))
+        }
+        igniteGround(att, hitFighter.x, hitFighter.y)
+        val adv = advantageOf(att, hitFighter)
+        if (adv != 1f) {
+            pushCallout(
+                if (adv > 1f) "VANTAGEM DE ELEMENTO" else "DESVANTAGEM DE ELEMENTO",
+                x,
+                y - 48f,
+                Color.parseColor(if (adv > 1f) "#86EFAC" else "#94A3B8"),
+            )
         }
 
         val stopDist = computeStrikeStopDistance(att, roleForChoice, specForChoice.animSlug)
@@ -1571,7 +1655,7 @@ class ShinobiBattleEngine(
             val ch = d.activeChaser!!
             // Perseguição não é mirada: sem crítico.
             val isCrit = false
-            val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit)
+            val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit, advantageOf(att, tg))
             val anim = playFighterRole(
                 att,
                 AnimRoleKey.CHASE,
@@ -1623,7 +1707,7 @@ class ShinobiBattleEngine(
 
         // Crítico pela precisão: o tiro acertou a parte de cima do corpo.
         val isCrit = d.headshot
-        val totalDamage = combatRules.strikeDamage(combat.baseDmg, spec.damageMultiplier, isCrit)
+        val totalDamage = combatRules.strikeDamage(combat.baseDmg, spec.damageMultiplier, isCrit, advantageOf(att, tg))
         val anim = playFighterRole(
             att,
             role,
@@ -2128,17 +2212,24 @@ class ShinobiBattleEngine(
         // Projectile sub-stepped physics
         if (phase == BattlePhase.FLY && projectile != null) {
             val pr = projectile!!
-            val state = ProjectilePhysics.State(pr.x, pr.y, pr.vx, pr.vy)
+            val state = ProjectilePhysics.State(pr.x, pr.y, pr.vx, pr.vy, pr.bouncesLeft)
+            val motion = motionOf(active)
             // Passos fixos: o tempo que sobra do quadro fica para o próximo.
             projectileClock += dt
             while (projectileClock >= ProjectilePhysics.STEP) {
                 if (phase != BattlePhase.FLY || projectile == null) break
                 projectileClock -= ProjectilePhysics.STEP
-                ProjectilePhysics.step(state, wind)
+                val contact = ProjectilePhysics.advance(state, wind, motion, solidCheck)
                 pr.x = state.x
                 pr.y = state.y
                 pr.vx = state.vx
                 pr.vy = state.vy
+                pr.bouncesLeft = state.bouncesLeft
+                if (contact == ProjectilePhysics.Contact.BOUNCED) {
+                    // quique da Água
+                    spawnImpactSparks(pr.x, pr.y, false, active.runtime.entry.combat.nature)
+                    spawnDust(pr.x, pr.y, 6)
+                }
                 pr.trail.add(pr.x to pr.y)
                 if (pr.trail.size > 30) pr.trail.removeAt(0)
 
@@ -2155,7 +2246,7 @@ class ShinobiBattleEngine(
                         ),
                         flight = ProjectilePhysics.State(pr.x, pr.y, pr.vx, pr.vy),
                     )
-                    isSolid(pr.x, pr.y) -> onProjectileImpact(pr.x, pr.y, null)
+                    contact == ProjectilePhysics.Contact.LANDED -> onProjectileImpact(pr.x, pr.y, null)
                     pr.x < -160f || pr.x > WORLD_W + 160f || pr.y > WORLD_H + 200f -> {
                         projectile = null
                         phase = BattlePhase.AFTER
@@ -2167,6 +2258,7 @@ class ShinobiBattleEngine(
         }
 
         if (dash != null) updateDash(dt)
+        updateFireZones(dt)
 
         if ((phase == BattlePhase.AIM || phase == BattlePhase.AI) && active.hp <= 0f) {
             aim = null
@@ -2444,7 +2536,9 @@ class ShinobiBattleEngine(
         if (curAim != null && phase != BattlePhase.FLY) {
             val active = fighters[turnIndex]
             val origin = getLaunchOrigin(active)
-            val preview = ProjectilePhysics.launch(origin.first, origin.second, curAim.angle, curAim.power)
+            val previewMotion = motionOf(fighters[turnIndex])
+            val preview = ProjectilePhysics.launch(origin.first, origin.second, curAim.angle, curAim.power, previewMotion)
+            var previewLanded = false
             val natCol = CombatParser.NATURE_COLORS_INT[active.runtime.entry.combat.nature] ?: Color.parseColor("#F59E0B")
 
             strokePaint.color = natCol
@@ -2454,7 +2548,12 @@ class ShinobiBattleEngine(
             drawAimArc(canvas, origin.first, origin.second, curAim, natCol)
 
             for (i in 0 until 34) {
-                repeat(PREVIEW_STEPS_PER_DOT) { ProjectilePhysics.step(preview, wind) }
+                if (previewLanded) break
+                repeat(PREVIEW_STEPS_PER_DOT) {
+                    if (!previewLanded &&
+                        ProjectilePhysics.advance(preview, wind, previewMotion, solidCheck) == ProjectilePhysics.Contact.LANDED
+                    ) previewLanded = true
+                }
                 val px = preview.x
                 val py = preview.y
                 val alpha = max(0.08f, 1f - i / 36f)

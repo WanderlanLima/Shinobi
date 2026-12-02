@@ -22,6 +22,7 @@ data class BalanceRules(
     val chaseFactor: Float = 0.55f,
     val burnDamage: Int = 5,
     val poisonDamage: Int = 4,
+    val elements: ElementRules = ElementRules(),
 )
 
 data class NinjaBalance(
@@ -116,6 +117,7 @@ object BalanceTableParser {
             chaseFactor = f("fatorPerseguicao", defaults.chaseFactor, FACTOR_RANGE),
             burnDamage = i("danoChamas", defaults.burnDamage, DOT_RANGE),
             poisonDamage = i("danoVeneno", defaults.poisonDamage, DOT_RANGE),
+            elements = parseElements(root["elementos"], problems),
         )
 
         val ninjas = linkedMapOf<String, NinjaBalance>()
@@ -175,5 +177,45 @@ object BalanceTableParser {
 
         if (problems.isNotEmpty()) throw BalanceTableException(problems)
         return BalanceTable(rules = rules, ninjas = ninjas)
+    }
+
+    /** Seção "elementos". Campo ausente: valor padrão. */
+    private fun parseElements(raw: Any?, problems: MutableList<String>): ElementRules {
+        val d = ElementRules()
+        if (raw != null && raw !is Map<*, *>) {
+            problems.add("elementos precisa ser um objeto")
+            return d
+        }
+        val e: Map<*, *> = raw as? Map<*, *> ?: return d
+        fun num(key: String): Double? = e[key].let { v ->
+            when {
+                v == null -> null
+                v is Number -> v.toDouble()
+                else -> { problems.add("elementos.$key precisa ser um número"); null }
+            }
+        }
+        fun f(key: String, def: Float, range: ClosedFloatingPointRange<Float>): Float {
+            val v = num(key)?.toFloat() ?: return def
+            if (v !in range) problems.add("elementos.$key = $v está fora de ${range.start}..${range.endInclusive}")
+            return v
+        }
+        fun i(key: String, def: Int, range: IntRange): Int {
+            val v = num(key) ?: return def
+            if (v % 1.0 != 0.0) problems.add("elementos.$key precisa ser um número inteiro")
+            if (v.toInt() !in range) problems.add("elementos.$key = ${v.toInt()} está fora de ${range.first}..${range.last}")
+            return v.toInt()
+        }
+        return ElementRules(
+            advantage = f("vantagem", d.advantage, 0f..0.5f),
+            windResistWind = f("ventoSenteVento", d.windResistWind, 0f..1f),
+            thunderSpeed = f("relampagoVelocidade", d.thunderSpeed, 0.5f..2f),
+            thunderGravity = f("relampagoGravidade", d.thunderGravity, 0.2f..1.5f),
+            waterBounces = i("aguaQuiques", d.waterBounces, 0..3),
+            waterBounceKeep = f("aguaForcaQuique", d.waterBounceKeep, 0.1f..1f),
+            fireTurns = i("fogoTurnos", d.fireTurns, 0..5),
+            fireDamage = i("fogoDano", d.fireDamage, 0..50),
+            fireRadius = f("fogoRaio", d.fireRadius, 20f..300f),
+            earthCrater = f("terraCratera", d.earthCrater, 0.5f..3f),
+        )
     }
 }

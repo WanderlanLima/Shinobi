@@ -506,6 +506,15 @@ private fun HeroStage(
                     InfoChip(text = ninja.combat.natureLabel, color = accent)
                     InfoChip(text = ninja.combat.roleLabel, color = ShinobiTextSecondary)
                 }
+                // O que o elemento muda no tiro (etapa 4).
+                Text(
+                    text = "${ninja.combat.natureLabel}: " +
+                        com.example.engine.rules.ElementEffects.shortDescription(ninja.combat.nature),
+                    fontSize = 11.sp,
+                    color = ShinobiTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

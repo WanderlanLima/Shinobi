@@ -29,21 +29,23 @@ class CombatRules(val rules: BalanceRules) {
     fun chakraAfterSkill(current: Float, cost: Int): Float = max(0f, current - cost)
 
     /** Dano do golpe corpo a corpo depois do acerto (ataque, habilidade ou Ôgi). */
-    fun strikeDamage(baseDmg: Int, multiplier: Float, isCrit: Boolean): Int =
-        (baseDmg * multiplier * critFactor(isCrit)).roundToInt()
+    fun strikeDamage(baseDmg: Int, multiplier: Float, isCrit: Boolean, advantage: Float = 1f): Int =
+        (baseDmg * multiplier * critFactor(isCrit) * advantage).roundToInt()
 
     /** Dano de cada golpe de perseguição do combo. */
-    fun chaseDamage(baseDmg: Int, isCrit: Boolean): Int =
-        (baseDmg * rules.chaseFactor * critFactor(isCrit)).roundToInt()
+    fun chaseDamage(baseDmg: Int, isCrit: Boolean, advantage: Float = 1f): Int =
+        (baseDmg * rules.chaseFactor * critFactor(isCrit) * advantage).roundToInt()
 
     /**
      * Dano em quem foi pego no caminho de um tiro que atravessa ou na área de uma explosão,
      * além do alvo principal: uma fração do golpe (sem crítico), a mesma da explosão.
      */
-    fun secondaryDamage(primaryDamage: Int): Int = (primaryDamage * rules.splashFactor).roundToInt()
+    fun secondaryDamage(primaryDamage: Int, advantage: Float = 1f): Int =
+        (primaryDamage * rules.splashFactor * advantage).roundToInt()
 
     /** Dano da explosão em quem estava perto de um tiro que caiu no chão. */
-    fun splashDamage(baseDmg: Int): Int = (baseDmg * rules.splashFactor).roundToInt()
+    fun splashDamage(baseDmg: Int, advantage: Float = 1f): Int =
+        (baseDmg * rules.splashFactor * advantage).roundToInt()
 
     val burnDamagePerTurn: Int get() = rules.burnDamage
     val poisonDamagePerTurn: Int get() = rules.poisonDamage
