@@ -26,7 +26,7 @@
       "nome": "Kabuto [Modo Sennin]",
       "elemento": "agua",
       "vida": 95,
-      "dano": 24,
+      "dano": 25,
       "critico": 0.08
     },
     "vdfno_100364": {
@@ -40,7 +40,7 @@
       "nome": "Killer B [Status Bijuu]",
       "elemento": "relampago",
       "vida": 116,
-      "dano": 23,
+      "dano": 20,
       "critico": 0.0
     },
     "vdfno_100460": {
@@ -53,36 +53,36 @@
     "jifengmingren": {
       "nome": "Naruto",
       "elemento": "vento",
-      "vida": 90,
-      "dano": 21,
+      "vida": 98,
+      "dano": 23,
       "critico": 0.05
     },
     "vdfno_100515": {
       "nome": "Obito Uchiha [Conexão da Dez Caudas]",
       "elemento": "fogo",
       "vida": 118,
-      "dano": 24,
+      "dano": 20,
       "critico": 0.0
     },
     "peien": {
       "nome": "Pain: Deva",
       "elemento": "relampago",
       "vida": 93,
-      "dano": 24,
+      "dano": 25,
       "critico": 0.1
     },
     "vdfno_100501": {
       "nome": "Sai [Traje de Banho]",
       "elemento": "agua",
-      "vida": 94,
-      "dano": 23,
+      "vida": 96,
+      "dano": 24,
       "critico": 0.05
     },
     "Sasuke": {
       "nome": "Sasuke",
       "elemento": "relampago",
       "vida": 90,
-      "dano": 21,
+      "dano": 26,
       "critico": 0.08
     },
     "vdfno_100676": {
@@ -96,14 +96,14 @@
       "nome": "Shino",
       "elemento": "terra",
       "vida": 102,
-      "dano": 28,
+      "dano": 23,
       "critico": 0.08
     },
     "vdfno_100356": {
       "nome": "Temari [Traje de Banho]",
       "elemento": "vento",
       "vida": 110,
-      "dano": 22,
+      "dano": 21,
       "critico": 0.0
     }
   }
