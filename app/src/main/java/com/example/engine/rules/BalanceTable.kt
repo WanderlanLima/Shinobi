@@ -29,6 +29,8 @@ data class BalanceRules(
     val lavaRisePerTurn: Float = 30f,
     /** Dano em quem começa o turno com os pés na lava. */
     val lavaDamage: Int = 25,
+    val statuses: StatusRules = StatusRules(),
+    val passives: PassiveRules = PassiveRules(),
 )
 
 data class NinjaBalance(
@@ -40,6 +42,9 @@ data class NinjaBalance(
     val baseDmg: Int? = null,
     /** Formato do tiro de cada golpe. Golpe sem formato na tabela: tiro normal. */
     val shapes: ShotShapes = ShotShapes(),
+    /** Efeitos negativos de cada golpe (sempre aplicados quando o golpe acerta). */
+    val statuses: StatusLoadout = StatusLoadout(),
+    val passive: PassiveKey? = null,
 )
 
 data class BalanceTable(
@@ -127,6 +132,8 @@ object BalanceTableParser {
             lavaStartRound = i("lavaRodadaInicio", defaults.lavaStartRound, 1..200),
             lavaRisePerTurn = f("lavaSubidaPorTurno", defaults.lavaRisePerTurn, 0f..200f),
             lavaDamage = i("lavaDano", defaults.lavaDamage, 0..200),
+            statuses = parseStatusRules(root["efeitos"], problems),
+            passives = parsePassiveRules(root["passivas"], problems),
         )
 
         val ninjas = linkedMapOf<String, NinjaBalance>()
@@ -171,6 +178,44 @@ object BalanceTableParser {
                 }
             }
             val shapes = ShotShapes(attack = shape("ataque"), skill = shape("habilidade"), ultimate = shape("ogi"))
+
+            val rawEffects = row["efeitos"]
+            if (rawEffects != null && rawEffects !is Map<*, *>) problems.add("ninjas.$id.efeitos precisa ser um objeto")
+            val effectMap: Map<*, *> = rawEffects as? Map<*, *> ?: emptyMap<String, Any?>()
+            fun effects(field: String): List<StatusKey> {
+                val raw = effectMap[field] ?: return emptyList()
+                val list = raw as? List<*> ?: run {
+                    problems.add("ninjas.$id.efeitos.$field precisa ser uma lista")
+                    return emptyList()
+                }
+                return list.mapNotNull { item ->
+                    StatusKey.fromKey((item as? String)?.trim()?.lowercase()) ?: run {
+                        problems.add(
+                            "ninjas.$id.efeitos.$field: \"$item\" precisa ser um de " +
+                                StatusKey.entries.joinToString { it.key }
+                        )
+                        null
+                    }
+                }.distinct()
+            }
+            val statuses = StatusLoadout(effects("ataque"), effects("habilidade"), effects("ogi"))
+            // Paralisia só nos golpes mais fortes (regra do planejamento).
+            for ((field, list) in listOf("ataque" to statuses.attack, "habilidade" to statuses.skill)) {
+                if (StatusKey.PARALYSIS in list) {
+                    problems.add("ninjas.$id.efeitos.$field: paralisia só pode estar no ogi")
+                }
+            }
+            val rawPassive = row["passiva"]
+            val passive = when (rawPassive) {
+                null -> null
+                else -> PassiveKey.fromKey((rawPassive as? String)?.trim()?.lowercase()) ?: run {
+                    problems.add(
+                        "ninjas.$id.passiva = \"$rawPassive\" precisa ser uma de " +
+                            PassiveKey.entries.joinToString { it.key }
+                    )
+                    null
+                }
+            }
             if (nature != null && nature !in BalanceTable.NATURES) {
                 problems.add("ninjas.$id.elemento = \"$nature\" precisa ser um de ${BalanceTable.NATURES.joinToString()}")
             }
@@ -181,11 +226,69 @@ object BalanceTableParser {
                 maxHp = hp?.toInt(),
                 baseDmg = dmg?.toInt(),
                 shapes = shapes,
+                statuses = statuses,
+                passive = passive,
             )
         }
 
         if (problems.isNotEmpty()) throw BalanceTableException(problems)
         return BalanceTable(rules = rules, ninjas = ninjas)
+    }
+
+    /** Lê números de uma seção da tabela, anotando cada problema com o nome da seção. */
+    private class Section(private val name: String, raw: Any?, private val problems: MutableList<String>) {
+        val map: Map<*, *> = when {
+            raw == null -> emptyMap<String, Any?>()
+            raw is Map<*, *> -> raw
+            else -> { problems.add("$name precisa ser um objeto"); emptyMap<String, Any?>() }
+        }
+
+        private fun num(key: String): Double? = map[key].let { v ->
+            when {
+                v == null -> null
+                v is Number -> v.toDouble()
+                else -> { problems.add("$name.$key precisa ser um número"); null }
+            }
+        }
+
+        fun f(key: String, def: Float, range: ClosedFloatingPointRange<Float>): Float {
+            val v = num(key)?.toFloat() ?: return def
+            if (v !in range) problems.add("$name.$key = $v está fora de ${range.start}..${range.endInclusive}")
+            return v
+        }
+
+        fun i(key: String, def: Int, range: IntRange): Int {
+            val v = num(key) ?: return def
+            if (v % 1.0 != 0.0) problems.add("$name.$key precisa ser um número inteiro")
+            if (v.toInt() !in range) problems.add("$name.$key = ${v.toInt()} está fora de ${range.first}..${range.last}")
+            return v.toInt()
+        }
+    }
+
+    private fun parseStatusRules(raw: Any?, problems: MutableList<String>): StatusRules {
+        val d = StatusRules()
+        val s = Section("efeitos", raw, problems)
+        return StatusRules(
+            paralysisTurns = s.i("paralisiaTurnos", d.paralysisTurns, 1..3),
+            paralysisImmunityTurns = s.i("imunidadeParalisiaTurnos", d.paralysisImmunityTurns, 0..5),
+            sealTurns = s.i("selamentoTurnos", d.sealTurns, 1..5),
+            slowTurns = s.i("lentidaoTurnos", d.slowTurns, 1..5),
+            burnTurns = s.i("chamasTurnos", d.burnTurns, 1..5),
+            poisonTurns = s.i("venenoTurnos", d.poisonTurns, 1..5),
+            suppressTurns = s.i("suprimidoTurnos", d.suppressTurns, 1..5),
+            suppressExtraDamage = s.f("suprimidoDanoExtra", d.suppressExtraDamage, 0f..1f),
+        )
+    }
+
+    private fun parsePassiveRules(raw: Any?, problems: MutableList<String>): PassiveRules {
+        val d = PassiveRules()
+        val s = Section("passivas", raw, problems)
+        return PassiveRules(
+            sharpEyeCritBonus = s.f("olhoCerteiroCriticoExtra", d.sharpEyeCritBonus, 0f..1f),
+            swiftMoveBonus = s.f("passosRapidosMovimentoExtra", d.swiftMoveBonus, 0f..1f),
+            chakraFocusOnMiss = s.f("focoChakraAoErrar", d.chakraFocusOnMiss, 0f..50f),
+            barrierShield = s.i("barreiraEscudo", d.barrierShield, 0..100),
+        )
     }
 
     /** Seção "elementos". Campo ausente: valor padrão. */

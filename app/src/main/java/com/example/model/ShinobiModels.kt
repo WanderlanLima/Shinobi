@@ -40,6 +40,8 @@ enum class StatusEffectKind {
     SLOW,
     HEAL,
     SHIELD,
+    /** Recebe mais dano (etapa 6). */
+    SUPPRESS,
 }
 
 data class StatusEffectSpec(
@@ -335,6 +337,8 @@ data class DynamicCombatKit(
     val chaseDisplayList: List<ChaseDisplayItem>,
     val hasDistinctSkill: Boolean,
     val passiveDisplayList: List<SkillDisplayItem> = emptyList(),
+    /** Passiva do jogo (da tabela de equilíbrio). */
+    val passive: com.example.engine.rules.PassiveKey? = null,
 )
 
 enum class NinjaSourceType {
@@ -524,6 +528,9 @@ data class StatusSnapshot(
     val seal: Int = 0,
     val slow: Int = 0,
     val shield: Int = 0,
+    val suppress: Int = 0,
+    /** Não pode usar habilidade nem Ôgi neste turno (selado ou paralisado). */
+    val techniquesBlocked: Boolean = false,
 )
 
 data class FighterHudState(

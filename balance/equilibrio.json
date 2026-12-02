@@ -29,6 +29,22 @@
     "fogoRaio": 80,
     "terraCratera": 1.5
   },
+  "efeitos": {
+    "paralisiaTurnos": 1,
+    "imunidadeParalisiaTurnos": 2,
+    "selamentoTurnos": 1,
+    "lentidaoTurnos": 2,
+    "chamasTurnos": 2,
+    "venenoTurnos": 3,
+    "suprimidoTurnos": 2,
+    "suprimidoDanoExtra": 0.15
+  },
+  "passivas": {
+    "olhoCerteiroCriticoExtra": 0.2,
+    "passosRapidosMovimentoExtra": 0.3,
+    "focoChakraAoErrar": 10,
+    "barreiraEscudo": 15
+  },
   "ninjas": {
     "vdfno_100681": {
       "nome": "Hagoromo Otsutsuki [Jovem]",
@@ -39,7 +55,16 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "area"
-      }
+      },
+      "efeitos": {
+        "ataque": [
+          "lentidao"
+        ],
+        "ogi": [
+          "suprimido"
+        ]
+      },
+      "passiva": "passos_rapidos"
     },
     "vdfno_100384": {
       "nome": "Kabuto [Modo Sennin]",
@@ -50,7 +75,9 @@
         "ataque": "linha",
         "habilidade": "linha",
         "ogi": "area"
-      }
+      },
+      "efeitos": {},
+      "passiva": "foco_de_chakra"
     },
     "vdfno_100364": {
       "nome": "Kakashi [Anbu]",
@@ -61,7 +88,13 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "linha"
-      }
+      },
+      "efeitos": {
+        "ogi": [
+          "paralisia"
+        ]
+      },
+      "passiva": "olho_certeiro"
     },
     "vdfno_100553": {
       "nome": "Killer B [Status Bijuu]",
@@ -72,7 +105,9 @@
         "ataque": "linha",
         "habilidade": "linha",
         "ogi": "area"
-      }
+      },
+      "efeitos": {},
+      "passiva": "olho_certeiro"
     },
     "vdfno_100460": {
       "nome": "Minato Namikaze [Natal]",
@@ -83,7 +118,13 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "unico"
-      }
+      },
+      "efeitos": {
+        "habilidade": [
+          "chamas"
+        ]
+      },
+      "passiva": "passos_rapidos"
     },
     "jifengmingren": {
       "nome": "Naruto",
@@ -94,7 +135,13 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "unico"
-      }
+      },
+      "efeitos": {
+        "ogi": [
+          "selamento"
+        ]
+      },
+      "passiva": "foco_de_chakra"
     },
     "vdfno_100515": {
       "nome": "Obito Uchiha [Conexão da Dez Caudas]",
@@ -105,7 +152,13 @@
         "ataque": "area",
         "habilidade": "area",
         "ogi": "area"
-      }
+      },
+      "efeitos": {
+        "ogi": [
+          "paralisia"
+        ]
+      },
+      "passiva": "passos_rapidos"
     },
     "peien": {
       "nome": "Pain: Deva",
@@ -116,7 +169,16 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "unico"
-      }
+      },
+      "efeitos": {
+        "habilidade": [
+          "selamento"
+        ],
+        "ogi": [
+          "suprimido"
+        ]
+      },
+      "passiva": "foco_de_chakra"
     },
     "vdfno_100501": {
       "nome": "Sai [Traje de Banho]",
@@ -127,7 +189,13 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "area"
-      }
+      },
+      "efeitos": {
+        "ataque": [
+          "lentidao"
+        ]
+      },
+      "passiva": "olho_certeiro"
     },
     "Sasuke": {
       "nome": "Sasuke",
@@ -138,7 +206,13 @@
         "ataque": "unico",
         "habilidade": "linha",
         "ogi": "linha"
-      }
+      },
+      "efeitos": {
+        "ogi": [
+          "paralisia"
+        ]
+      },
+      "passiva": "barreira"
     },
     "vdfno_100676": {
       "nome": "Sasuke Uchiha [Oriental]",
@@ -149,7 +223,16 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "area"
-      }
+      },
+      "efeitos": {
+        "habilidade": [
+          "chamas"
+        ],
+        "ogi": [
+          "suprimido"
+        ]
+      },
+      "passiva": "vontade_de_ferro"
     },
     "vdfno_100341": {
       "nome": "Shino",
@@ -160,7 +243,13 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "unico"
-      }
+      },
+      "efeitos": {
+        "habilidade": [
+          "veneno"
+        ]
+      },
+      "passiva": "vontade_de_ferro"
     },
     "vdfno_100356": {
       "nome": "Temari [Traje de Banho]",
@@ -171,7 +260,9 @@
         "ataque": "unico",
         "habilidade": "unico",
         "ogi": "area"
-      }
+      },
+      "efeitos": {},
+      "passiva": "vontade_de_ferro"
     }
   }
 }

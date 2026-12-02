@@ -128,13 +128,13 @@ fun BattleScreen(
     val ui = uiSnapshot
     val activeFighter = ui?.fighters?.getOrNull(ui.turnIndex)
     val canPlayerAct = ui != null && ui.phase == BattlePhase.AIM && !(mode == GameMode.IA && ui.activeTeam == 1)
-    val ultReady = activeFighter != null && activeFighter.chakra >= 100 && activeFighter.statuses.seal == 0
+    val ultReady = activeFighter != null && activeFighter.chakra >= 100 && !activeFighter.statuses.techniquesBlocked
     val ultArmed = activeFighter?.armedAction == ActionChoice.ULTIMATE
     val skillCost = activeFighter?.combat?.skill?.chakraCost ?: 40
     val skillReady = activeFighter != null &&
         activeFighter.combat.hasDistinctSkill &&
         activeFighter.chakra >= skillCost &&
-        activeFighter.statuses.seal == 0
+        !activeFighter.statuses.techniquesBlocked
     val skillArmed = activeFighter?.armedAction == ActionChoice.SKILL
 
     Box(

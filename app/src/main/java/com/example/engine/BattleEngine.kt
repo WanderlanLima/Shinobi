@@ -19,6 +19,7 @@ import com.example.R
 import com.example.engine.rules.BalanceStore
 import com.example.engine.rules.CombatRules
 import com.example.engine.rules.ElementEffects
+import com.example.engine.rules.PassiveKey
 import com.example.engine.rules.ShotShape
 import com.example.model.*
 import kotlin.math.PI
@@ -218,6 +219,16 @@ class ShinobiBattleEngine(
         var seal: Int = 0,
         var slow: Int = 0,
         var shield: Int = 0,
+        /** Suprimido: recebe mais dano. */
+        var suppress: Int = 0,
+        /** Turnos sem poder ser paralisado de novo. */
+        var paralysisImmune: Int = 0,
+        /** Estado do turno atual (fixado no começo do turno, antes de os contadores baixarem). */
+        var sealedNow: Boolean = false,
+        var slowedNow: Boolean = false,
+        var paralyzedNow: Boolean = false,
+        /** Vontade de Ferro já foi usada. */
+        var ironWillUsed: Boolean = false,
     )
 
     private data class Projectile(
@@ -273,6 +284,30 @@ class ShinobiBattleEngine(
         ElementEffects.advantage(att.runtime.entry.combat.nature, def.runtime.entry.combat.nature, elementRules)
 
     private val solidCheck: (Float, Float) -> Boolean = { x, y -> isSolid(x, y) }
+
+    private val statusRules = BalanceStore.current.rules.statuses
+    private val passiveRules = BalanceStore.current.rules.passives
+
+    /** Selado ou paralisado neste turno: não usa habilidade nem Ôgi. */
+    private fun techniquesBlocked(f: FighterEntity): Boolean = f.sealedNow || f.paralyzedNow
+
+    /** Suprimido recebe mais dano. */
+    private fun takenFactor(f: FighterEntity): Float =
+        if (f.suppress > 0) 1f + statusRules.suppressExtraDamage else 1f
+
+    /** Multiplicador total de um golpe de [att] em [def]: elemento e suprimido. */
+    private fun damageFactor(att: FighterEntity, def: FighterEntity): Float = advantageOf(att, def) * takenFactor(def)
+
+    private fun critBonusOf(f: FighterEntity): Float =
+        if (f.runtime.entry.combat.passive == PassiveKey.SHARP_EYE) passiveRules.sharpEyeCritBonus else 0f
+
+    /** Quanto o ninja pode andar neste turno. */
+    private fun moveCapOf(f: FighterEntity): Float {
+        if (f.paralyzedNow) return 0f
+        var cap = if (f.slowedNow) MOVE_BUDGET * 0.5f else MOVE_BUDGET
+        if (f.runtime.entry.combat.passive == PassiveKey.SWIFT) cap *= 1f + passiveRules.swiftMoveBonus
+        return cap
+    }
 
     private val terrainBitmap: Bitmap = Bitmap.createBitmap(WORLD_W, WORLD_H, Bitmap.Config.ARGB_8888)
     private val terrainCanvas: Canvas = Canvas(terrainBitmap)
@@ -422,6 +457,7 @@ class ShinobiBattleEngine(
             maxHp = combat.maxHp,
             animSlug = idleSlug,
             animStartMs = nowMs,
+            shield = if (combat.passive == PassiveKey.BARRIER) BalanceStore.current.rules.passives.barrierShield else 0,
         )
     }
 
@@ -592,13 +628,13 @@ class ShinobiBattleEngine(
         if (phase != BattlePhase.AIM || isAiTurn()) return
         when (choice) {
             ActionChoice.ULTIMATE -> {
-                if (f.chakra < 100f || f.seal > 0) return
+                if (f.chakra < 100f || techniquesBlocked(f)) return
                 f.armedAction = if (f.armedAction == ActionChoice.ULTIMATE) ActionChoice.ATTACK else ActionChoice.ULTIMATE
                 audioEngine.playSynth(SynthKind.CHARGE)
             }
             ActionChoice.SKILL -> {
                 val cost = f.runtime.entry.combat.skill.chakraCost
-                if (f.chakra < cost || f.seal > 0) return
+                if (f.chakra < cost || techniquesBlocked(f)) return
                 f.armedAction = if (f.armedAction == ActionChoice.SKILL) ActionChoice.ATTACK else ActionChoice.SKILL
                 audioEngine.playSynth(SynthKind.CHARGE)
             }
@@ -1059,14 +1095,27 @@ class ShinobiBattleEngine(
         applyHitState(tg, st.causesState, att)
 
         val appliedLabels = mutableListOf<String>()
-        for (eff in st.statusEffects) {
+        // Efeitos garantidos, aplicados uma vez por golpe (no último impacto).
+        for (eff in if (isFinalBeat) st.statusEffects else emptyList()) {
             if (Random.nextFloat() > eff.chance) continue
+            val negative = eff.kind != StatusEffectKind.HEAL && eff.kind != StatusEffectKind.SHIELD
+            if (negative && tg.hp > 0f && tg.runtime.entry.combat.passive == PassiveKey.IRON_WILL && !tg.ironWillUsed) {
+                tg.ironWillUsed = true
+                appliedLabels.add("Vontade de Ferro")
+                continue
+            }
             when (eff.kind) {
                 StatusEffectKind.BURN -> { tg.burn = max(tg.burn, eff.turns); appliedLabels.add("Chamas") }
                 StatusEffectKind.POISON -> { tg.poison = max(tg.poison, eff.turns); appliedLabels.add("Veneno") }
-                StatusEffectKind.PARALYSIS -> { tg.paralysis = max(tg.paralysis, eff.turns); appliedLabels.add("Paralisia") }
+                StatusEffectKind.PARALYSIS -> if (tg.paralysisImmune > 0) {
+                    appliedLabels.add("Imune à paralisia")
+                } else {
+                    tg.paralysis = max(tg.paralysis, eff.turns)
+                    appliedLabels.add("Paralisia")
+                }
                 StatusEffectKind.SEAL -> { tg.seal = max(tg.seal, eff.turns); appliedLabels.add("Selado") }
                 StatusEffectKind.SLOW -> { tg.slow = max(tg.slow, eff.turns); appliedLabels.add("Lento") }
+                StatusEffectKind.SUPPRESS -> { tg.suppress = max(tg.suppress, eff.turns); appliedLabels.add("Suprimido") }
                 StatusEffectKind.HEAL -> {
                     att.hp = min(att.maxHp.toFloat(), att.hp + eff.potency)
                     dmgNumbers.add(
@@ -1196,8 +1245,15 @@ class ShinobiBattleEngine(
         }
         applyFireZones(active)
         applyLava(active)
+        // Estado do turno: fixado antes de baixar os contadores, para um efeito de 1 turno
+        // valer no turno de quem o recebeu (antes, ele acabava antes de agir).
+        active.slowedNow = active.slow > 0
+        active.sealedNow = active.seal > 0
+        active.paralyzedNow = false
         if (active.slow > 0) active.slow--
         if (active.seal > 0) active.seal--
+        if (active.suppress > 0) active.suppress--
+        if (active.paralysisImmune > 0) active.paralysisImmune--
 
         if (round > getMaxRounds()) {
             val r0 = teamHpRatio(0)
@@ -1214,13 +1270,21 @@ class ShinobiBattleEngine(
         }
         if (active.paralysis > 0) {
             active.paralysis--
-            pushCallout("Paralisado!", active.x, active.y - active.runtime.bodyHeight, Color.parseColor("#FDE047"))
-            phase = BattlePhase.AFTER
-            afterTimer = 1.1f
-            emitUi(true)
-            return
+            active.paralysisImmune = statusRules.paralysisImmunityTurns
+            if (teamSize > 1) {
+                // Em equipe: perde a vez (os aliados continuam jogando).
+                pushCallout("Paralisado!", active.x, active.y - active.runtime.bodyHeight, Color.parseColor("#FDE047"))
+                phase = BattlePhase.AFTER
+                afterTimer = 1.1f
+                emitUi(true)
+                return
+            }
+            // 1 contra 1: não anda nem usa técnica, mas ainda atira.
+            active.paralyzedNow = true
+            pushCallout("Paralisado! Só pode atirar", active.x, active.y - active.runtime.bodyHeight, Color.parseColor("#FDE047"))
         }
-        active.chakra = combatRules.chakraAtTurnStart(active.chakra, sealed = active.seal > 0)
+        // Selamento bloqueia as técnicas, não o ganho de chakra.
+        active.chakra = combatRules.chakraAtTurnStart(active.chakra, sealed = false)
         nearestEnemy(active)?.let { foe -> active.dir = if (foe.x >= active.x) 1 else -1 }
 
         if (isAiTurn()) {
@@ -1235,10 +1299,10 @@ class ShinobiBattleEngine(
         phase = BattlePhase.AI
         val ai = fighters[turnIndex]
         ai.armedAction = when {
-            ai.chakra >= 100f && ai.seal == 0 -> ActionChoice.ULTIMATE
+            ai.chakra >= 100f && !techniquesBlocked(ai) -> ActionChoice.ULTIMATE
             ai.runtime.entry.combat.hasDistinctSkill &&
                 ai.chakra >= ai.runtime.entry.combat.skill.chakraCost &&
-                ai.seal == 0 &&
+                !techniquesBlocked(ai) &&
                 Random.nextFloat() < 0.45f -> ActionChoice.SKILL
             else -> ActionChoice.ATTACK
         }
@@ -1563,7 +1627,7 @@ class ShinobiBattleEngine(
                 if (dist < splashRadius) {
                     val splashDmg = combatRules.splashDamage(
                         att.runtime.entry.combat.baseDmg,
-                        if (f === att) 1f else advantageOf(att, f),
+                        if (f === att) 1f else damageFactor(att, f),
                     )
                     f.hp = max(0f, f.hp - splashDmg)
                     f.hitFlash = 0.15f
@@ -1573,7 +1637,10 @@ class ShinobiBattleEngine(
                     playFighterRole(f, AnimRoleKey.HURT, loop = false, lockSec = 0.45f, actionEventOverride = AnimRoleKey.HURT)
                 }
             }
-            att.chakra = combatRules.chakraAfterMiss(att.chakra, sealed = att.seal > 0)
+            att.chakra = combatRules.chakraAfterMiss(att.chakra, sealed = false)
+            if (att.runtime.entry.combat.passive == PassiveKey.CHAKRA_FOCUS) {
+                att.chakra = min(CombatRules.CHAKRA_MAX, att.chakra + passiveRules.chakraFocusOnMiss)
+            }
             pushCallout("Errou...", x, y - 16f, Color.parseColor("#CBD5E1"))
             phase = BattlePhase.AFTER
             afterTimer = 1.2f
@@ -1618,7 +1685,7 @@ class ShinobiBattleEngine(
         val primaryNoCrit =
             combatRules.strikeDamage(att.runtime.entry.combat.baseDmg, specForChoice.damageMultiplier, isCrit = false)
         for (other in secondaryTargets(att, hitFighter, specForChoice.shape, x, y, flight)) {
-            applySecondaryHit(att, other, combatRules.secondaryDamage(primaryNoCrit, advantageOf(att, other)))
+            applySecondaryHit(att, other, combatRules.secondaryDamage(primaryNoCrit, damageFactor(att, other)))
         }
         igniteGround(att, hitFighter.x, hitFighter.y)
         val adv = advantageOf(att, hitFighter)
@@ -1744,7 +1811,7 @@ class ShinobiBattleEngine(
             val ch = d.activeChaser!!
             // Perseguição não é mirada: sem crítico.
             val isCrit = false
-            val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit, advantageOf(att, tg))
+            val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit, damageFactor(att, tg))
             val anim = playFighterRole(
                 att,
                 AnimRoleKey.CHASE,
@@ -1791,12 +1858,14 @@ class ShinobiBattleEngine(
                 att.chakra = combatRules.chakraAfterSkill(att.chakra, spec.chakraCost)
                 att.armedAction = ActionChoice.ATTACK
             }
-            ActionChoice.ATTACK -> att.chakra = combatRules.chakraAfterAttackHit(att.chakra, sealed = att.seal > 0)
+            ActionChoice.ATTACK -> att.chakra = combatRules.chakraAfterAttackHit(att.chakra, sealed = false)
         }
 
         // Crítico pela precisão: o tiro acertou a parte de cima do corpo.
         val isCrit = d.headshot
-        val totalDamage = combatRules.strikeDamage(combat.baseDmg, spec.damageMultiplier, isCrit, advantageOf(att, tg))
+        val totalDamage = combatRules.strikeDamage(
+            combat.baseDmg, spec.damageMultiplier, isCrit, damageFactor(att, tg), critBonusOf(att),
+        )
         val anim = playFighterRole(
             att,
             role,
@@ -2260,12 +2329,12 @@ class ShinobiBattleEngine(
         }
 
         // Active fighter walking
-        val moveCap = if (active.slow > 0) MOVE_BUDGET * 0.5f else MOVE_BUDGET
+        val moveCap = moveCapOf(active)
         val canMove = phase == BattlePhase.AIM && moveDir != 0 && !isAiTurn() &&
             active.moveUsed < moveCap && active.lockSec <= 0f && dash == null
         val activeMoveSlug = CombatParser.resolveRoleAnimationSlug(active.runtime.roles, active.runtime.animations.keys, AnimRoleKey.MOVE)
         if (canMove) {
-            val speed = if (active.slow > 0) 52f else 84f
+            val speed = if (active.slowedNow) 52f else 84f
             val nx = active.x + moveDir * speed * dt
             var ny: Float? = null
             for (climb in 0..14) {
@@ -2609,6 +2678,8 @@ class ShinobiBattleEngine(
                 if (f.poison > 0) add("VEN ${f.poison}")
                 if (f.paralysis > 0) add("PAR")
                 if (f.seal > 0) add("SEL")
+                if (f.slow > 0) add("LEN")
+                if (f.suppress > 0) add("SUP")
             }
             if (activeSt.isNotEmpty()) {
                 textPaint.typeface = sansTypeface
@@ -3197,7 +3268,10 @@ class ShinobiBattleEngine(
             armedAction = f.armedAction,
             totalDamage = f.totalDamage,
             biggestHit = f.biggestHit,
-            statuses = StatusSnapshot(f.burn, f.poison, f.paralysis, f.seal, f.slow, f.shield),
+            statuses = StatusSnapshot(
+                f.burn, f.poison, f.paralysis, f.seal, f.slow, f.shield, f.suppress,
+                techniquesBlocked = techniquesBlocked(f),
+            ),
             combat = e.combat,
         )
     }
@@ -3227,7 +3301,7 @@ class ShinobiBattleEngine(
         if (!force && nowMs - lastUiEmitMs < 90L) return
         lastUiEmitMs = nowMs
         val active = fighters[turnIndex]
-        val moveCap = if (active.slow > 0) MOVE_BUDGET * 0.5f else MOVE_BUDGET
+        val moveCap = moveCapOf(active)
         onUiUpdate(
             BattleUiSnapshot(
                 turnIndex = turnIndex,

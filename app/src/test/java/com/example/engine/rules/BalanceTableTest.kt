@@ -84,36 +84,7 @@ class BalanceTableTest {
         assertTrue(problems.any { it.startsWith("ninjas.x.elemento") })
     }
 
-    private fun kit() = DynamicCombatKit(
-        nature = NatureKey.FIRE,
-        natureLabel = "Fogo",
-        role = "dps",
-        roleLabel = "Dano",
-        displayHp = 2000,
-        displayAtk = 500,
-        displayDef = 100,
-        maxHp = 96,
-        baseDmg = 24,
-        critChance = 0.08f,
-        attack = spec(ActionChoice.ATTACK, 1f, 0),
-        skill = spec(ActionChoice.SKILL, 1.38f, 40),
-        ultimate = spec(ActionChoice.ULTIMATE, 2.05f, 100),
-        chasers = emptyList(),
-        skillDisplayList = emptyList(),
-        chaseDisplayList = emptyList(),
-        hasDistinctSkill = true,
-    )
-
-    private fun spec(slot: ActionChoice, mult: Float, cost: Int) = ActionSkillSpec(
-        slot = slot,
-        name = slot.name,
-        slotLabel = slot.name,
-        description = "",
-        causesState = ChaseState.POPUP,
-        statusEffects = emptyList(),
-        damageMultiplier = mult,
-        chakraCost = cost,
-    )
+    private fun kit() = BalanceTableTestKit.kit()
 
     @Test
     fun `ninja sem linha na tabela continua com o calculo automatico`() {
@@ -158,4 +129,38 @@ class BalanceTableTest {
         val once = BalanceApplier.apply(kit(), "n1", table)
         assertEquals(once, BalanceApplier.apply(once, "n1", table))
     }
+}
+
+/** Kit de combate de exemplo, compartilhado pelos testes. */
+object BalanceTableTestKit {
+    fun kit() = DynamicCombatKit(
+        nature = NatureKey.FIRE,
+        natureLabel = "Fogo",
+        role = "dps",
+        roleLabel = "Dano",
+        displayHp = 2000,
+        displayAtk = 500,
+        displayDef = 100,
+        maxHp = 96,
+        baseDmg = 24,
+        critChance = 0.08f,
+        attack = spec(ActionChoice.ATTACK, 1f, 0),
+        skill = spec(ActionChoice.SKILL, 1.38f, 40),
+        ultimate = spec(ActionChoice.ULTIMATE, 2.05f, 100),
+        chasers = emptyList(),
+        skillDisplayList = emptyList(),
+        chaseDisplayList = emptyList(),
+        hasDistinctSkill = true,
+    )
+
+    private fun spec(slot: ActionChoice, mult: Float, cost: Int) = ActionSkillSpec(
+        slot = slot,
+        name = slot.name,
+        slotLabel = slot.name,
+        description = "",
+        causesState = ChaseState.POPUP,
+        statusEffects = emptyList(),
+        damageMultiplier = mult,
+        chakraCost = cost,
+    )
 }

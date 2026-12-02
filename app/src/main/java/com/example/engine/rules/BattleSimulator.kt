@@ -12,7 +12,9 @@ import kotlin.random.Random
  * chances iguais para todos (acertar o corpo, acertar a parte de cima = crítico), sem física:
  * o simulador mede se os NÚMEROS de um ninja o deixam forte ou fraco demais. Vento, terreno e
  * física são avaliados jogando no app DEV. Dos elementos entram a vantagem (±dano) e o chão
- * em chamas do Fogo (com uma chance de o alvo ficar nele); quique, velocidade e vento são física. Em duelo 1 contra 1 não há segundo inimigo para o
+ * em chamas do Fogo (com uma chance de o alvo ficar nele); quique, velocidade e vento são física.
+ * Efeitos e passivas entram como no 1 contra 1 do jogo; lentidão e Passos Rápidos só mexem no
+ * movimento e não aparecem aqui. Em duelo 1 contra 1 não há segundo inimigo para o
  * tiro que atravessa ou para a área; o efeito da área aparece nos tiros que caem perto.
  *
  * Por enquanto ele não considera combos de perseguição nem efeitos (chamas, veneno...),
@@ -55,6 +57,8 @@ class BattleSimulator(
         val baseDmg: Int,
         val attackShape: ShotShape = ShotShape.SINGLE,
         val nature: NatureKey? = null,
+        val statuses: StatusLoadout = StatusLoadout(),
+        val passive: PassiveKey? = null,
     )
 
     data class NinjaResult(
@@ -84,6 +88,8 @@ class BattleSimulator(
             baseDmg = it.baseDmg ?: DEFAULT_DMG,
             attackShape = it.shapes.attack,
             nature = BalanceApplier.natureOf(it.nature),
+            statuses = it.statuses,
+            passive = it.passive,
         )
     }
 
@@ -117,12 +123,23 @@ class BattleSimulator(
         return Report(results, settings)
     }
 
-    private class State(val f: Fighter) {
+    private class State(val f: Fighter, shield: Int) {
         var hp = f.maxHp.toFloat()
         var chakra = 0f
+        var shield = shield
         /** Turnos que ainda pode começar no chão em chamas. */
         var fireTurns = 0
+        var burn = 0
+        var poison = 0
+        var seal = 0
+        var suppress = 0
+        var paralysis = 0
+        var paralysisImmune = 0
+        var ironWillUsed = false
     }
+
+    private val statusRules = table.rules.statuses
+    private val passiveRules = table.rules.passives
 
     private fun advantage(att: Fighter, def: Fighter): Float {
         val a = att.nature ?: return 1f
@@ -134,9 +151,39 @@ class BattleSimulator(
         if (att.nature == NatureKey.FIRE) foe.fireTurns = table.rules.elements.fireTurns
     }
 
+    /** Dano com escudo, como no jogo. */
+    private fun hurt(target: State, damage: Int) {
+        var d = damage
+        if (target.shield > 0) {
+            val absorbed = minOf(target.shield, d)
+            target.shield -= absorbed
+            d -= absorbed
+        }
+        target.hp -= d
+    }
+
+    private fun applyEffects(effects: List<StatusKey>, foe: State) {
+        for (effect in effects) {
+            if (foe.f.passive == PassiveKey.IRON_WILL && !foe.ironWillUsed) {
+                foe.ironWillUsed = true
+                continue
+            }
+            val turns = statusRules.turnsOf(effect)
+            when (effect) {
+                StatusKey.PARALYSIS -> if (foe.paralysisImmune == 0) foe.paralysis = maxOf(foe.paralysis, turns)
+                StatusKey.SEAL -> foe.seal = maxOf(foe.seal, turns)
+                StatusKey.SLOW -> Unit // lentidão só mexe no movimento (física)
+                StatusKey.BURN -> foe.burn = maxOf(foe.burn, turns)
+                StatusKey.POISON -> foe.poison = maxOf(foe.poison, turns)
+                StatusKey.SUPPRESS -> foe.suppress = maxOf(foe.suppress, turns)
+            }
+        }
+    }
+
     /** Devolve o vencedor (0 = a, 1 = b, -1 = empate) e quantos turnos do vencedor foram jogados. */
     fun duel(a: Fighter, b: Fighter, aStarts: Boolean, random: Random): Pair<Int, Int> {
-        val players = arrayOf(State(a), State(b))
+        fun shieldOf(f: Fighter) = if (f.passive == PassiveKey.BARRIER) passiveRules.barrierShield else 0
+        val players = arrayOf(State(a, shieldOf(a)), State(b, shieldOf(b)))
         var turn = if (aStarts) 0 else 1
         val ownTurns = IntArray(2)
         // No jogo, a "rodada" conta cada turno (o de qualquer ninja), até o limite da partida.
@@ -144,22 +191,41 @@ class BattleSimulator(
             val me = players[turn]
             val foe = players[1 - turn]
             ownTurns[turn]++
+            val lost = (1 - turn) to ownTurns[1 - turn]
+
+            // Começo do turno: dano contínuo, chão em chamas e lava.
+            if (me.burn > 0) { me.burn--; me.hp -= rules.burnDamagePerTurn }
+            if (me.poison > 0) { me.poison--; me.hp -= rules.poisonDamagePerTurn }
             if (me.fireTurns > 0) {
                 me.fireTurns--
                 if (random.nextFloat() < settings.fireStayChance) me.hp -= table.rules.elements.fireDamage
-                if (me.hp <= 0f) return (1 - turn) to ownTurns[1 - turn]
             }
             val round = step + 1
             if (round >= table.rules.lavaStartRound + settings.lavaReachTurns &&
                 random.nextFloat() < settings.lavaTouchChance
             ) {
                 me.hp -= table.rules.lavaDamage
-                if (me.hp <= 0f) return (1 - turn) to ownTurns[1 - turn]
             }
+            if (me.hp <= 0f) return lost
+
+            // Estado do turno (como no jogo): selado/paralisado não usa técnica (1 contra 1).
+            val sealedNow = me.seal > 0
+            if (me.seal > 0) me.seal--
+            if (me.suppress > 0) me.suppress--
+            if (me.paralysisImmune > 0) me.paralysisImmune--
+            var paralyzedNow = false
+            if (me.paralysis > 0) {
+                me.paralysis--
+                me.paralysisImmune = statusRules.paralysisImmunityTurns
+                paralyzedNow = true
+            }
+            val blocked = sealedNow || paralyzedNow
+
             me.chakra = rules.chakraAtTurnStart(me.chakra, sealed = false)
-            val adv = advantage(me.f, foe.f)
+            val factor = advantage(me.f, foe.f) * (if (foe.suppress > 0) 1f + statusRules.suppressExtraDamage else 1f)
 
             val choice = when {
+                blocked -> Choice.ATTACK
                 me.chakra >= CombatRules.CHAKRA_MAX -> Choice.ULTIMATE
                 me.chakra >= table.rules.skillCost && random.nextFloat() < settings.skillUseChance -> Choice.SKILL
                 else -> Choice.ATTACK
@@ -171,8 +237,17 @@ class BattleSimulator(
                     Choice.SKILL -> table.rules.skillMultiplier
                     Choice.ATTACK -> 1f
                 }
-                foe.hp -= rules.strikeDamage(me.f.baseDmg, mult, crit, adv)
+                val critBonus = if (me.f.passive == PassiveKey.SHARP_EYE) passiveRules.sharpEyeCritBonus else 0f
+                hurt(foe, rules.strikeDamage(me.f.baseDmg, mult, crit, factor, critBonus))
                 ignite(me.f, foe)
+                applyEffects(
+                    when (choice) {
+                        Choice.ULTIMATE -> me.f.statuses.ultimate
+                        Choice.SKILL -> me.f.statuses.skill
+                        Choice.ATTACK -> me.f.statuses.attack
+                    },
+                    foe,
+                )
                 me.chakra = when (choice) {
                     Choice.ULTIMATE -> 0f
                     Choice.SKILL -> rules.chakraAfterSkill(me.chakra, table.rules.skillCost)
@@ -182,10 +257,13 @@ class BattleSimulator(
                 // Errar não gasta chakra (a técnica só é usada quando acerta), como no jogo.
                 val splash = if (me.f.attackShape == ShotShape.AREA) settings.areaSplashChance else settings.splashChance
                 if (random.nextFloat() < splash) {
-                    foe.hp -= rules.splashDamage(me.f.baseDmg, adv)
+                    hurt(foe, rules.splashDamage(me.f.baseDmg, factor))
                     ignite(me.f, foe)
                 }
                 me.chakra = rules.chakraAfterMiss(me.chakra, sealed = false)
+                if (me.f.passive == PassiveKey.CHAKRA_FOCUS) {
+                    me.chakra = minOf(CombatRules.CHAKRA_MAX, me.chakra + passiveRules.chakraFocusOnMiss)
+                }
             }
             if (foe.hp <= 0f) return turn to ownTurns[turn]
             turn = 1 - turn

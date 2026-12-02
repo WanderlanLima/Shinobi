@@ -29,8 +29,13 @@ class CombatRules(val rules: BalanceRules) {
     fun chakraAfterSkill(current: Float, cost: Int): Float = max(0f, current - cost)
 
     /** Dano do golpe corpo a corpo depois do acerto (ataque, habilidade ou Ôgi). */
-    fun strikeDamage(baseDmg: Int, multiplier: Float, isCrit: Boolean, advantage: Float = 1f): Int =
-        (baseDmg * multiplier * critFactor(isCrit) * advantage).roundToInt()
+    fun strikeDamage(
+        baseDmg: Int,
+        multiplier: Float,
+        isCrit: Boolean,
+        advantage: Float = 1f,
+        critBonus: Float = 0f,
+    ): Int = (baseDmg * multiplier * (if (isCrit) rules.critMultiplier + critBonus else 1f) * advantage).roundToInt()
 
     /** Dano de cada golpe de perseguição do combo. */
     fun chaseDamage(baseDmg: Int, isCrit: Boolean, advantage: Float = 1f): Int =
