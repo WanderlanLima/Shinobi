@@ -366,6 +366,31 @@ class ShinobiBattleEngine(
     private val passiveRules = BalanceStore.current.rules.passives
 
     /** Selado ou paralisado neste turno: não usa habilidade nem Ôgi. */
+    private fun statusLookOf(f: FighterEntity) = BattleFx.StatusLook(
+        burn = f.burn,
+        poison = f.poison,
+        paralyzed = f.paralysis > 0 || f.paralyzedNow,
+        sealed = f.seal > 0 || f.sealedNow,
+        slowed = f.slow > 0 || f.slowedNow,
+        suppress = f.suppress,
+        shield = f.shield,
+        immune = f.paralysisImmune > 0,
+        ironWillReady = f.runtime.entry.combat.passive == PassiveKey.IRON_WILL && !f.ironWillUsed,
+    )
+
+    /** Destaque no momento em que um efeito pega: anel e faíscas na cor do efeito. */
+    private fun flashStatus(tg: FighterEntity, label: String) {
+        val col = BattleFx.statusColor(label)
+        val cy = tg.y - tg.runtime.bodyHeight * 0.5f
+        particles.add(SimpleParticle("ring", tg.x, cy, 0f, 0f, 0f, 0.55f, 0.55f, 14f, 220f, 6f, col))
+        particles.add(SimpleParticle("ring", tg.x, cy, 0f, 0f, 0f, 0.4f, 0.4f, 6f, 120f, 3f, Color.WHITE))
+        repeat(14) {
+            val a = Random.nextFloat() * (PI * 2.0).toFloat()
+            val sp = 120f + Random.nextFloat() * 220f
+            particles.add(SimpleParticle("spark", tg.x, cy, cos(a) * sp, sin(a) * sp, 0f, 0.35f, 0.35f, 2.4f, color = col))
+        }
+    }
+
     private fun techniquesBlocked(f: FighterEntity): Boolean = f.sealedNow || f.paralyzedNow
 
     /** Suprimido recebe mais dano. */
@@ -1217,6 +1242,8 @@ class ShinobiBattleEngine(
             showComboBanner(st.causesState, label, st.comboCount)
         }
 
+        appliedLabels.forEach { if (it != "Cura" && it != "Escudo") flashStatus(tg, it) }
+        if ("Escudo" in appliedLabels) flashStatus(att, "Escudo")
         val suffix = if (appliedLabels.isNotEmpty()) " · ${appliedLabels.joinToString(" · ")}" else ""
         val prefix = when (st.actionKind) {
             AnimRoleKey.ULTIMATE -> "ÔGI · "
@@ -1228,7 +1255,8 @@ class ShinobiBattleEngine(
             "$prefix${CombatParser.CHASE_STATE_LABELS[st.causesState]}$suffix",
             tg.x,
             tg.y - tg.runtime.bodyHeight * 0.85f,
-            Color.parseColor(if (st.actionKind == AnimRoleKey.CHASE) "#7DD3FC" else "#FDE047"),
+            appliedLabels.firstOrNull { it != "Cura" }?.let { BattleFx.statusColor(it) }
+                ?: Color.parseColor(if (st.actionKind == AnimRoleKey.CHASE) "#7DD3FC" else "#FDE047"),
         )
         emitUi(true)
     }
@@ -2744,10 +2772,9 @@ class ShinobiBattleEngine(
                 )
             }
 
-            if (f.shield > 0 && f.hp > 0f) {
-                strokePaint.color = Color.argb(184, 56, 189, 248)
-                strokePaint.strokeWidth = 2.5f
-                canvas.drawCircle(f.x, f.y - f.runtime.bodyHeight * 0.5f, 42f, strokePaint)
+            val look = statusLookOf(f)
+            if (f.hp > 0f) {
+                BattleFx.drawStatusOnBody(canvas, f.x, f.y, f.runtime.bodyHeight, f.runtime.bodyWidth, look, nowMs / 1000f)
             }
 
             if (teamSize > 1 && f.hp <= 0f) continue
@@ -2778,20 +2805,7 @@ class ShinobiBattleEngine(
                 canvas.drawText(f.runtime.entry.name.split(" ")[0], f.x, f.y + 20f, textPaint)
             }
 
-            val activeSt = buildList {
-                if (f.burn > 0) add("CHA ${f.burn}")
-                if (f.poison > 0) add("VEN ${f.poison}")
-                if (f.paralysis > 0) add("PAR")
-                if (f.seal > 0) add("SEL")
-                if (f.slow > 0) add("LEN")
-                if (f.suppress > 0) add("SUP")
-            }
-            if (activeSt.isNotEmpty()) {
-                textPaint.typeface = sansTypeface
-                textPaint.textSize = 10f
-                textPaint.color = Color.parseColor("#FDE047")
-                canvas.drawText(activeSt.joinToString(" · "), f.x, barY - 16f, textPaint)
-            }
+            BattleFx.drawBadges(canvas, f.x, if (f.index == turnIndex) barY - 14f else barY - 3f, look, sansTypeface)
         }
 
         // 6. Front effects
@@ -2838,17 +2852,12 @@ class ShinobiBattleEngine(
 
         // 8. Projectile
         projectile?.let { pr ->
-            val col = CombatParser.NATURE_COLORS_INT[fighters[turnIndex].runtime.entry.combat.nature] ?: Color.parseColor("#F59E0B")
-            pr.trail.forEachIndexed { idx, pt ->
-                paint.color = col
-                paint.alpha = ((idx.toFloat() / pr.trail.size) * 0.65f * 255).roundToInt()
-                canvas.drawCircle(pt.first, pt.second, 2.2f + idx * 0.14f, paint)
-            }
-            paint.alpha = 255
-            paint.color = col
-            canvas.drawCircle(pr.x, pr.y, 9f, paint)
-            paint.color = Color.WHITE
-            canvas.drawCircle(pr.x, pr.y, 4.5f, paint)
+            BattleFx.drawProjectile(
+                canvas,
+                fighters[turnIndex].runtime.entry.combat.nature,
+                pr.x, pr.y, pr.vx, pr.vy, pr.trail,
+                nowMs / 1000f,
+            )
         }
 
         // 9. Procedural particles & beams
@@ -3260,41 +3269,39 @@ class ShinobiBattleEngine(
     }
 
     private fun spawnProjectileTrail(pr: Projectile, nature: NatureKey) {
-        val col = CombatParser.NATURE_COLORS_INT[nature] ?: Color.parseColor("#F59E0B")
-        if (nature == NatureKey.THUNDER) {
-            if (Random.nextFloat() < 0.7f) {
+        fun rnd(span: Float) = (Random.nextFloat() - 0.5f) * span
+        when (nature) {
+            NatureKey.THUNDER -> if (Random.nextFloat() < 0.7f) {
                 val a = Random.nextFloat() * (PI * 2.0).toFloat()
-                val s = 180f + Random.nextFloat() * 260f
-                particles.add(
-                    SimpleParticle(
-                        kind = "spark",
-                        x = pr.x,
-                        y = pr.y,
-                        vx = cos(a) * s,
-                        vy = sin(a) * s,
-                        g = 0f,
-                        life = 0.12f,
-                        maxLife = 0.12f,
-                        r = 1.6f,
-                        color = if (Random.nextFloat() < 0.5f) Color.WHITE else col,
-                    )
-                )
+                val sp = 180f + Random.nextFloat() * 260f
+                particles.add(SimpleParticle("spark", pr.x, pr.y, cos(a) * sp, sin(a) * sp, 0f, 0.12f, 0.12f, 1.6f,
+                    color = if (Random.nextFloat() < 0.5f) Color.WHITE else Color.parseColor("#67E8F9")))
             }
-        } else {
-            particles.add(
-                SimpleParticle(
-                    kind = "circle",
-                    x = pr.x + (Random.nextFloat() - 0.5f) * 8f,
-                    y = pr.y + (Random.nextFloat() - 0.5f) * 8f,
-                    vx = -pr.vx * 0.15f + (Random.nextFloat() - 0.5f) * 30f,
-                    vy = -pr.vy * 0.15f - 20f,
-                    g = if (nature == NatureKey.FIRE) -80f else 40f,
-                    life = 0.35f,
-                    maxLife = 0.35f,
-                    r = 2f + Random.nextFloat() * 2.2f,
-                    color = col,
-                )
-            )
+            NatureKey.FIRE -> repeat(2) {
+                // brasas subindo
+                val hot = Random.nextFloat()
+                particles.add(SimpleParticle("circle", pr.x + rnd(10f), pr.y + rnd(10f),
+                    -pr.vx * 0.1f + rnd(40f), -pr.vy * 0.1f - 40f, -160f, 0.45f, 0.45f, 1.6f + hot * 2.6f,
+                    color = Color.parseColor(if (hot < 0.33f) "#FDE047" else if (hot < 0.66f) "#F97316" else "#DC2626")))
+            }
+            NatureKey.WATER -> if (Random.nextFloat() < 0.8f) {
+                // gotas caindo
+                particles.add(SimpleParticle("circle", pr.x + rnd(12f), pr.y + rnd(12f),
+                    -pr.vx * 0.08f + rnd(50f), rnd(30f), 520f, 0.5f, 0.5f, 1.8f + Random.nextFloat() * 1.8f,
+                    color = Color.parseColor(if (Random.nextFloat() < 0.4f) "#E0F2FE" else "#38BDF8")))
+            }
+            NatureKey.WIND -> if (Random.nextFloat() < 0.6f) {
+                // riscos de vento
+                particles.add(SimpleParticle("spark", pr.x + rnd(26f), pr.y + rnd(26f),
+                    -pr.vx * 0.9f, -pr.vy * 0.9f, 0f, 0.22f, 0.22f, 1.4f,
+                    color = Color.parseColor(if (Random.nextFloat() < 0.5f) "#FFFFFF" else "#BEF264")))
+            }
+            NatureKey.EARTH -> if (Random.nextFloat() < 0.5f) {
+                // cascalho caindo
+                particles.add(SimpleParticle("circle", pr.x + rnd(10f), pr.y + rnd(10f),
+                    -pr.vx * 0.05f + rnd(40f), -30f, 700f, 0.6f, 0.6f, 1.6f + Random.nextFloat() * 2f,
+                    color = Color.parseColor(if (Random.nextFloat() < 0.5f) "#78716C" else "#92400E")))
+            }
         }
     }
 
