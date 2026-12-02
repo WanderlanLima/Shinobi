@@ -20,7 +20,9 @@ class PassiveRulesTest {
     }
 
     @Test
-    fun somaPassivasCompletasPorAtributo() {
+    fun usaOMaiorBonusPorAtributoEReduzAtaque() {
+        // Ataque: maior entre 0.08 e 0.05 = 0.08, depois metade = 0.04.
+        // HP e crítico não têm redução.
         val r = PassiveRules.bonusesFor(
             listOf(
                 passiva(true, "attack_rate_up" to 0.08),
@@ -30,7 +32,7 @@ class PassiveRulesTest {
             enabled = true,
         )
         assertEquals(0.07, r.hpRate, 1e-9)
-        assertEquals(0.13, r.attackRate, 1e-9)
+        assertEquals(0.04, r.attackRate, 1e-9)
         assertEquals(0.04, r.critAdd, 1e-9)
     }
 
@@ -53,9 +55,15 @@ class PassiveRulesTest {
     }
 
     @Test
-    fun rotuloDevMostraBonusDaPassivaCompleta() {
+    fun rotuloDevMostraAtaqueJaReduzido() {
         val nota = PassiveRules.devNoteFor(passiva(true, "attack_rate_up" to 0.05))
-        assertEquals("Aplicada (DEV): ATQ +5%", nota)
+        assertEquals("Bônus (DEV): ATQ +2.5%", nota)
+    }
+
+    @Test
+    fun rotuloDevMostraHpSemReducao() {
+        val nota = PassiveRules.devNoteFor(passiva(true, "hp_rate_up" to 0.07))
+        assertEquals("Bônus (DEV): HP +7%", nota)
     }
 
     @Test

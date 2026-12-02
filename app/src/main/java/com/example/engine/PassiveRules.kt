@@ -3,7 +3,7 @@ package com.example.engine
 import com.example.model.RawSkillEntry
 
 /**
- * Bônus de passivas já somados por atributo.
+ * Bônus de passivas já resolvidos por atributo.
  * hpRate e attackRate são frações (0.08 = +8%); critAdd é somado à chance de crítico.
  */
 data class PassiveBonuses(
@@ -17,31 +17,36 @@ data class PassiveBonuses(
 }
 
 /**
- * Regras da fase 1 de passivas (ver ETAPA0_SEMANTICA_EFEITOS.txt no projeto).
+ * Regras da fase 1 de passivas (ver PLANO_PASSIVAS.txt e simulacao_balanceamento/RELATORIO.txt).
  *
  * - Só atributos que o motor usa: attack_rate_up, hp_rate_up e crit_up.
  * - Só passivas com modifiersComplete = true. Passiva com efeito fora da fase 1 é ignorada por inteiro.
- * - Os valores de várias passivas somam-se (empilhamento aditivo). Essa é uma premissa a validar no jogo.
+ * - Regra do MAIOR bônus por atributo: o ninja usa, para cada atributo, só o maior valor entre
+ *   as suas passivas completas (em vez de somar). Escolhida pelo teste de balanceamento.
+ * - O bônus de ataque é reduzido pela metade (ATTACK_SCALE). Também veio do teste de balanceamento.
  * - Com enabled = false, nada é aplicado: o comportamento fica igual ao atual.
  */
 object PassiveRules {
+    /** Fração do bônus de ataque que é aplicada (0.5 = metade). */
+    const val ATTACK_SCALE = 0.5
+
     /**
-     * Texto de marcação para a build de desenvolvimento, ex.: "Aplicada (DEV): ATQ +5%".
-     * Devolve null quando a passiva não entra na fase 1 (incompleta ou sem modificadores).
+     * Texto de marcação para a build de desenvolvimento, ex.: "Bônus (DEV): ATQ +4%".
+     * Mostra o valor já reduzido. Devolve null quando a passiva não entra na fase 1.
      */
     fun devNoteFor(passive: RawSkillEntry): String? {
         if (!passive.modifiersComplete || passive.modifiers.isEmpty()) return null
         val partes = passive.modifiers.mapNotNull { mod ->
-            val rotulo = when (mod.attr) {
-                "attack_rate_up" -> "ATQ"
-                "hp_rate_up" -> "HP"
-                "crit_up" -> "Crítico"
+            val (rotulo, valor) = when (mod.attr) {
+                "attack_rate_up" -> "ATQ" to mod.valor * ATTACK_SCALE
+                "hp_rate_up" -> "HP" to mod.valor
+                "crit_up" -> "Crítico" to mod.valor
                 else -> return@mapNotNull null
             }
-            "$rotulo +${formatarPercentual(mod.valor)}%"
+            "$rotulo +${formatarPercentual(valor)}%"
         }
         if (partes.isEmpty()) return null
-        return "Aplicada (DEV): " + partes.joinToString(", ")
+        return "Bônus (DEV): " + partes.joinToString(", ")
     }
 
     /** 0.05 -> "5", 0.075 -> "7.5". Arredonda para uma casa decimal. */
@@ -59,9 +64,9 @@ object PassiveRules {
             if (!passive.modifiersComplete) continue
             for (mod in passive.modifiers) {
                 when (mod.attr) {
-                    "hp_rate_up" -> hp += mod.valor
-                    "attack_rate_up" -> attack += mod.valor
-                    "crit_up" -> crit += mod.valor
+                    "hp_rate_up" -> hp = maxOf(hp, mod.valor)
+                    "attack_rate_up" -> attack = maxOf(attack, mod.valor * ATTACK_SCALE)
+                    "crit_up" -> crit = maxOf(crit, mod.valor)
                 }
             }
         }
