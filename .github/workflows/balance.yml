@@ -3,6 +3,7 @@ name: Tabela de equilíbrio
 # Confere a tabela (balance/equilibrio.json) a cada mudança nela, sem gerar APK.
 # Roda os mesmos testes de regras que o app usa: se a tabela tiver erro, o teste falha
 # e o problema aparece aqui. O app também recusa uma tabela inválida e segue com a anterior.
+# Também roda o simulador de partidas e publica o relatório no resumo da execução.
 
 on:
   push:
@@ -32,3 +33,11 @@ jobs:
 
       - name: Conferir a tabela e as regras de combate
         run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.*' --no-daemon
+
+      # Relatório do simulador de partidas no resumo desta execução (aviso; não bloqueia).
+      - name: Relatório do simulador
+        if: always()
+        run: |
+          if [ -f app/build/simulador/relatorio.md ]; then
+            cat app/build/simulador/relatorio.md >> "$GITHUB_STEP_SUMMARY"
+          fi

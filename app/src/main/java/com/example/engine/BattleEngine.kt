@@ -43,11 +43,14 @@ class ShinobiBattleEngine(
     companion object {
         const val WORLD_W = 1800
         const val WORLD_H = 760
-        const val GRAVITY = 720f
+        const val GRAVITY = ProjectilePhysics.GRAVITY
         /** Altura no topo do campo coberta pela pílula de turno e vento, em dp. */
         private const val AIM_TOP_HUD_DP = 34f
         const val FIGHTER_GRAVITY = 940f
         const val MAX_ROUNDS = 50
+        /** O computador prevê até 6 s de voo; cada ponto da mira mostra 0,05 s. */
+        private val AI_SIM_STEPS = ProjectilePhysics.stepsFor(6f)
+        private val PREVIEW_STEPS_PER_DOT = ProjectilePhysics.stepsFor(0.05f)
         const val MAX_ROUNDS_TEAM = 90
         const val MAX_TEAM_CHAIN = 9
         const val SPAWN_MARGIN = 110f
@@ -262,6 +265,8 @@ class ShinobiBattleEngine(
     private var sling: SlingGuide? = null
     private var aiPlan: AiPlan? = null
     private var projectile: Projectile? = null
+    /** Tempo do quadro ainda não simulado pelo tiro (a física anda em passos fixos). */
+    private var projectileClock = 0f
     private var dash: DashSequence? = null
     private var cutInPending: CutInPending? = null
 
@@ -1243,19 +1248,13 @@ class ShinobiBattleEngine(
                 (-PI).toFloat() + (0.18f + Random.nextFloat() * 1.2f)
             }
             val power = 0.28f + Random.nextFloat() * 0.72f
-            val speed = 260f + 760f * power
-            var x = origin.first
-            var y = origin.second
-            var vx = cos(angle) * speed
-            var vy = sin(angle) * speed
+            // Mesma física do tiro de verdade: o computador prevê exatamente o que vai acontecer.
+            val s = ProjectilePhysics.launch(origin.first, origin.second, angle, power)
             var minDist = 1e9f
-            for (step in 0 until 360) {
-                vx += wind.accelX / 60f
-                vy += (GRAVITY + wind.accelY) / 60f
-                x += vx / 60f
-                y += vy / 60f
-                minDist = min(minDist, hypot(x - tx, y - ty))
-                if (isSolid(x, y) || y > WORLD_H + 180f) break
+            for (step in 0 until AI_SIM_STEPS) {
+                ProjectilePhysics.step(s, wind)
+                minDist = min(minDist, hypot(s.x - tx, s.y - ty))
+                if (isSolid(s.x, s.y) || s.y > WORLD_H + 180f) break
             }
             if (minDist < bestDist) {
                 bestAngle = angle
@@ -1285,7 +1284,6 @@ class ShinobiBattleEngine(
     private fun fireShot() {
         val currentAim = aim ?: return
         val f = fighters[turnIndex]
-        val speed = 260f + 760f * currentAim.power
         f.dir = if (cos(currentAim.angle) >= 0f) 1 else -1
         val anim = playFighterRole(f, AnimRoleKey.ATTACK, loop = false, lockSec = 0.28f, suppressTimelineEvents = true)
         val origin = SpriteAnimator.sampleEmitterWorldPosition(
@@ -1300,13 +1298,15 @@ class ShinobiBattleEngine(
         )
         spawnMuzzleBurst(origin.first, origin.second, currentAim.angle, f.runtime.entry.combat.nature)
         audioEngine.playSynth(SynthKind.LAUNCH)
+        val launch = ProjectilePhysics.launch(origin.first, origin.second, currentAim.angle, currentAim.power)
         projectile = Projectile(
-            x = origin.first,
-            y = origin.second,
-            vx = cos(currentAim.angle) * speed,
-            vy = sin(currentAim.angle) * speed,
+            x = launch.x,
+            y = launch.y,
+            vx = launch.vx,
+            vy = launch.vy,
             actionChoice = f.armedAction,
         )
+        projectileClock = 0f
         phase = BattlePhase.FLY
         aim = null
         camFree = false
@@ -2039,14 +2039,17 @@ class ShinobiBattleEngine(
         // Projectile sub-stepped physics
         if (phase == BattlePhase.FLY && projectile != null) {
             val pr = projectile!!
-            val subSteps = 4
-            for (s in 0 until subSteps) {
+            val state = ProjectilePhysics.State(pr.x, pr.y, pr.vx, pr.vy)
+            // Passos fixos: o tempo que sobra do quadro fica para o próximo.
+            projectileClock += dt
+            while (projectileClock >= ProjectilePhysics.STEP) {
                 if (phase != BattlePhase.FLY || projectile == null) break
-                val sdt = dt / subSteps
-                pr.vx += wind.accelX * sdt
-                pr.vy += (GRAVITY + wind.accelY) * sdt
-                pr.x += pr.vx * sdt
-                pr.y += pr.vy * sdt
+                projectileClock -= ProjectilePhysics.STEP
+                ProjectilePhysics.step(state, wind)
+                pr.x = state.x
+                pr.y = state.y
+                pr.vx = state.vx
+                pr.vy = state.vy
                 pr.trail.add(pr.x to pr.y)
                 if (pr.trail.size > 30) pr.trail.removeAt(0)
 
@@ -2346,11 +2349,7 @@ class ShinobiBattleEngine(
         if (curAim != null && phase != BattlePhase.FLY) {
             val active = fighters[turnIndex]
             val origin = getLaunchOrigin(active)
-            val speed = 260f + 760f * curAim.power
-            var px = origin.first
-            var py = origin.second
-            var vx = cos(curAim.angle) * speed
-            var vy = sin(curAim.angle) * speed
+            val preview = ProjectilePhysics.launch(origin.first, origin.second, curAim.angle, curAim.power)
             val natCol = CombatParser.NATURE_COLORS_INT[active.runtime.entry.combat.nature] ?: Color.parseColor("#F59E0B")
 
             strokePaint.color = natCol
@@ -2360,12 +2359,9 @@ class ShinobiBattleEngine(
             drawAimArc(canvas, origin.first, origin.second, curAim, natCol)
 
             for (i in 0 until 34) {
-                for (k in 0 until 3) {
-                    vx += wind.accelX / 60f
-                    vy += (GRAVITY + wind.accelY) / 60f
-                    px += vx / 60f
-                    py += vy / 60f
-                }
+                repeat(PREVIEW_STEPS_PER_DOT) { ProjectilePhysics.step(preview, wind) }
+                val px = preview.x
+                val py = preview.y
                 val alpha = max(0.08f, 1f - i / 36f)
                 paint.color = if (i % 3 == 0) natCol else Color.WHITE
                 paint.alpha = (alpha * 255).roundToInt()

@@ -55,6 +55,14 @@ jobs:
       - name: Testes das regras de combate
         run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.*' --no-daemon
 
+      # Relatório do simulador de partidas no resumo desta execução (aviso; não bloqueia).
+      - name: Relatório do simulador
+        if: always()
+        run: |
+          if [ -f app/build/simulador/relatorio.md ]; then
+            cat app/build/simulador/relatorio.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Compilar APK de desenvolvimento
         env:
           BUILD_SHA: ${{ github.sha }}
