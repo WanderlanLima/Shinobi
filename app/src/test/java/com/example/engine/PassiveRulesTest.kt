@@ -51,4 +51,21 @@ class PassiveRulesTest {
         )
         assertEquals(PassiveBonuses.NONE, r)
     }
+
+    @Test
+    fun rotuloDevMostraBonusDaPassivaCompleta() {
+        val nota = PassiveRules.devNoteFor(passiva(true, "attack_rate_up" to 0.05))
+        assertEquals("Aplicada (DEV): ATQ +5%", nota)
+    }
+
+    @Test
+    fun rotuloDevSemNotaParaPassivaIncompleta() {
+        assertEquals(null, PassiveRules.devNoteFor(passiva(false, "attack_rate_up" to 0.05)))
+    }
+
+    @Test
+    fun rotuloDevFormataDecimal() {
+        assertEquals("7.5", PassiveRules.formatarPercentual(0.075))
+        assertEquals("8", PassiveRules.formatarPercentual(0.08))
+    }
 }

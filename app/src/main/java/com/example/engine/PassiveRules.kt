@@ -25,6 +25,31 @@ data class PassiveBonuses(
  * - Com enabled = false, nada é aplicado: o comportamento fica igual ao atual.
  */
 object PassiveRules {
+    /**
+     * Texto de marcação para a build de desenvolvimento, ex.: "Aplicada (DEV): ATQ +5%".
+     * Devolve null quando a passiva não entra na fase 1 (incompleta ou sem modificadores).
+     */
+    fun devNoteFor(passive: RawSkillEntry): String? {
+        if (!passive.modifiersComplete || passive.modifiers.isEmpty()) return null
+        val partes = passive.modifiers.mapNotNull { mod ->
+            val rotulo = when (mod.attr) {
+                "attack_rate_up" -> "ATQ"
+                "hp_rate_up" -> "HP"
+                "crit_up" -> "Crítico"
+                else -> return@mapNotNull null
+            }
+            "$rotulo +${formatarPercentual(mod.valor)}%"
+        }
+        if (partes.isEmpty()) return null
+        return "Aplicada (DEV): " + partes.joinToString(", ")
+    }
+
+    /** 0.05 -> "5", 0.075 -> "7.5". Arredonda para uma casa decimal. */
+    internal fun formatarPercentual(valor: Double): String {
+        val pct = kotlin.math.round(valor * 1000.0) / 10.0
+        return if (pct % 1.0 == 0.0) pct.toInt().toString() else pct.toString()
+    }
+
     fun bonusesFor(passives: List<RawSkillEntry>, enabled: Boolean): PassiveBonuses {
         if (!enabled) return PassiveBonuses.NONE
         var hp = 0.0

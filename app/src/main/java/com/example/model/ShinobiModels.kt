@@ -314,6 +314,8 @@ data class SkillDisplayItem(
     val name: String,
     val desc: String? = null,
     val iconFile: String? = null,
+    /** Só na build de desenvolvimento: diz o bônus da passiva que está sendo aplicado. */
+    val devNote: String? = null,
 )
 
 data class ChaseDisplayItem(
