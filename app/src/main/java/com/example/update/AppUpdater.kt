@@ -46,17 +46,25 @@ object AppUpdater {
         if (BuildConfig.IS_DEV) "https://api.github.com/repos/$REPO/releases?per_page=30"
         else "https://api.github.com/repos/$REPO/releases/latest"
 
-    /** Escolhe a release do canal: a mais nova com a tag do canal (e pré-release, no caso de dev). */
+    /**
+     * Escolhe a release do canal: a mais nova com a tag do canal (e pré-release, no caso de dev).
+     * A API do GitHub não devolve a lista em ordem cronológica garantida, então a mais nova é a
+     * de maior published_at (data ISO-8601 em UTC, comparável como texto).
+     */
     private fun pickRelease(body: String): JSONObject? {
         if (!BuildConfig.IS_DEV) return JSONObject(body)
         val list = JSONArray(body)
+        var best: JSONObject? = null
         for (i in 0 until list.length()) {
             val release = list.getJSONObject(i)
-            if (release.optBoolean("prerelease") &&
-                release.optString("tag_name").startsWith(tagPrefix())
-            ) return release
+            if (!release.optBoolean("prerelease") ||
+                !release.optString("tag_name").startsWith(tagPrefix())
+            ) continue
+            if (best == null ||
+                release.optString("published_at") > best.optString("published_at")
+            ) best = release
         }
-        return null
+        return best
     }
 
     /** Devolve a atualização, ou null se estiver em dia, sem release ou sem rede. */
