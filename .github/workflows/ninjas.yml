@@ -1,0 +1,58 @@
+name: Gerenciar ninjas
+
+# Disparado pela aba Release do Studio (ou à mão em Actions → Gerenciar ninjas → Run workflow).
+# promover: copia o ninja de ninjas-dev (teste) para ninjas (produção), na mesma versão.
+# remover:  tira o ninja do canal escolhido.
+# O "run-name" leva a ação e o ninja, para o Studio achar e acompanhar esta execução.
+
+run-name: "${{ inputs.acao }} ${{ inputs.ninja_id }} ${{ inputs.acao == 'remover' && inputs.canal || '' }} [${{ inputs.pedido }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "promover ou remover"
+        required: true
+        type: choice
+        options: [promover, remover]
+      ninja_id:
+        description: "id do ninja (ex.: vdfno_100341)"
+        required: true
+        type: string
+      canal:
+        description: "só para remover: dev ou producao"
+        required: false
+        default: dev
+        type: choice
+        options: [dev, producao]
+      pedido:
+        description: "identificador do pedido (preenchido pelo Studio)"
+        required: false
+        default: manual
+        type: string
+
+permissions:
+  contents: write
+
+# Uma alteração de catálogo por vez: duas ao mesmo tempo poderiam sobrescrever o manifesto.
+concurrency:
+  group: ninjas-catalogo
+  cancel-in-progress: false
+
+jobs:
+  gerenciar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Executar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ACAO: ${{ inputs.acao }}
+          NINJA_ID: ${{ inputs.ninja_id }}
+          CANAL: ${{ inputs.canal }}
+        run: python3 .github/scripts/ninjas_release.py "$ACAO" "$NINJA_ID" "$CANAL"
