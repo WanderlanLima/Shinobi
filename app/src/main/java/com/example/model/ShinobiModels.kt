@@ -298,6 +298,8 @@ data class ActionSkillSpec(
     val chakraCost: Int,
     val animSlug: String? = null,
     val iconFile: String? = null,
+    /** Formato do tiro (da tabela de equilíbrio). */
+    val shape: com.example.engine.rules.ShotShape = com.example.engine.rules.ShotShape.SINGLE,
 )
 
 data class SkillDisplayItem(

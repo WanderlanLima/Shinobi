@@ -617,9 +617,8 @@ private fun InfoPanel(
                 StatTile("VIDA", "${kit.displayHp}", kit.displayHp, roster.maxOfOrNull { it.combat.displayHp }, ShinobiEmerald, Modifier.weight(1f))
                 StatTile("ATAQUE", "${kit.displayAtk}", kit.displayAtk, roster.maxOfOrNull { it.combat.displayAtk }, ShinobiOrange, Modifier.weight(1f))
                 StatTile("DEFESA", "${kit.displayDef}", kit.displayDef, roster.maxOfOrNull { it.combat.displayDef }, ShinobiSky, Modifier.weight(1f))
-                val crit = (kit.critChance * 100f).roundToInt()
-                val bestCrit = roster.maxOfOrNull { (it.combat.critChance * 100f).roundToInt() }
-                StatTile("CRÍTICO", "$crit%", crit, bestCrit, ShinobiAmberLight, Modifier.weight(1f))
+                // Sem quadro de crítico: desde a etapa 3 ele vem da precisão (acerto na parte de
+                // cima do corpo), igual para todos os ninjas.
             }
 
             val tabs = InfoTab.values().filter { it != InfoTab.PASSIVES || kit.passiveDisplayList.isNotEmpty() }
@@ -790,6 +789,7 @@ private fun SkillCards(
         // mesma escala de chakra exibida no HUD da batalha (0 a 1000)
         val cost = if (action.chakraCost > 0) "Chakra ${action.chakraCost * 10}" else "Sem custo"
         val details = buildList {
+            add("Tiro: ${action.shape.label}")
             add("Provoca ${CombatParser.CHASE_STATE_LABELS[action.causesState] ?: "Queda"}")
             if (action.statusEffects.isNotEmpty()) {
                 add(action.statusEffects.joinToString(", ") { it.label })

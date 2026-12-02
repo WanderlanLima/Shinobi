@@ -6,8 +6,8 @@ import org.junit.Test
 import java.io.File
 
 class BattleSimulatorTest {
-    private fun fighter(id: String, hp: Int = 100, dmg: Int = 24, crit: Float = 0.08f) =
-        BattleSimulator.Fighter(id, id, hp, dmg, crit)
+    private fun fighter(id: String, hp: Int = 100, dmg: Int = 24, shape: ShotShape = ShotShape.SINGLE) =
+        BattleSimulator.Fighter(id, id, hp, dmg, shape)
 
     @Test
     fun `ninjas iguais vencem metade das vezes`() {
@@ -27,7 +27,7 @@ class BattleSimulatorTest {
 
     @Test
     fun `mesma semente da o mesmo relatorio`() {
-        val fighters = listOf(fighter("a", crit = 0.2f), fighter("b", hp = 110), fighter("c", dmg = 27))
+        val fighters = listOf(fighter("a", shape = ShotShape.AREA), fighter("b", hp = 110), fighter("c", dmg = 27))
         val one = BattleSimulator(BalanceTable.DEFAULT).run(fighters)
         val two = BattleSimulator(BalanceTable.DEFAULT).run(fighters)
         assertEquals(one, two)

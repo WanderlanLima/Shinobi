@@ -1,6 +1,8 @@
 package com.example.engine.rules
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CombatRulesTest {
@@ -53,6 +55,21 @@ class CombatRulesTest {
         assertEquals(49, rules.strikeDamage(24, 2.05f, isCrit = false))
         assertEquals(13, rules.chaseDamage(24, isCrit = false))
         assertEquals(9, rules.splashDamage(24))
+    }
+
+    @Test
+    fun `critico so no terco de cima do corpo`() {
+        // corpo de 90 px com o topo em y = 100 (a tela cresce para baixo)
+        assertTrue(CombatRules.isHeadHit(hitY = 110f, bodyTop = 100f, bodyHeight = 90f))
+        assertTrue(CombatRules.isHeadHit(hitY = 129f, bodyTop = 100f, bodyHeight = 90f))
+        assertFalse(CombatRules.isHeadHit(hitY = 131f, bodyTop = 100f, bodyHeight = 90f))
+        assertFalse(CombatRules.isHeadHit(hitY = 185f, bodyTop = 100f, bodyHeight = 90f))
+    }
+
+    @Test
+    fun `dano secundario e uma fracao do golpe`() {
+        assertEquals(13, rules.secondaryDamage(33)) // 33 × 0,38 = 12,5
+        assertEquals(0, rules.secondaryDamage(0))
     }
 
     @Test

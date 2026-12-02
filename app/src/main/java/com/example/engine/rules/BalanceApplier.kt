@@ -37,12 +37,16 @@ object BalanceApplier {
             natureLabel = nature?.let { NATURE_LABELS[it] } ?: kit.natureLabel,
             maxHp = row?.maxHp ?: kit.maxHp,
             baseDmg = row?.baseDmg ?: kit.baseDmg,
-            critChance = row?.critChance ?: kit.critChance,
+            attack = kit.attack.copy(shape = row?.shapes?.attack ?: ShotShape.SINGLE),
             skill = kit.skill.copy(
                 chakraCost = rules.skillCost,
                 damageMultiplier = rules.skillMultiplier,
+                shape = row?.shapes?.skill ?: ShotShape.SINGLE,
             ),
-            ultimate = kit.ultimate.copy(damageMultiplier = rules.ultimateMultiplier),
+            ultimate = kit.ultimate.copy(
+                damageMultiplier = rules.ultimateMultiplier,
+                shape = row?.shapes?.ultimate ?: ShotShape.SINGLE,
+            ),
         )
     }
 }

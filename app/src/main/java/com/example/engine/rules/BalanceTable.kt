@@ -31,8 +31,8 @@ data class NinjaBalance(
     val nature: String? = null,
     val maxHp: Int? = null,
     val baseDmg: Int? = null,
-    /** Chance de crítico de 0 a 1 (0,08 = 8%). */
-    val critChance: Float? = null,
+    /** Formato do tiro de cada golpe. Golpe sem formato na tabela: tiro normal. */
+    val shapes: ShotShapes = ShotShapes(),
 )
 
 data class BalanceTable(
@@ -138,7 +138,7 @@ object BalanceTableParser {
             }
             val hp = n("vida")?.toDouble()
             val dmg = n("dano")?.toDouble()
-            val crit = n("critico")?.toFloat()
+            // "critico" de tabelas antigas é ignorado: desde a etapa 3 o crítico vem da precisão.
             val nature = (row["elemento"] as? String)?.trim()?.lowercase()
             if (hp != null && (hp % 1.0 != 0.0 || hp.toInt() !in HP_RANGE)) {
                 problems.add("ninjas.$id.vida = $hp precisa ser inteiro de ${HP_RANGE.first} a ${HP_RANGE.last}")
@@ -146,9 +146,20 @@ object BalanceTableParser {
             if (dmg != null && (dmg % 1.0 != 0.0 || dmg.toInt() !in DMG_RANGE)) {
                 problems.add("ninjas.$id.dano = $dmg precisa ser inteiro de ${DMG_RANGE.first} a ${DMG_RANGE.last}")
             }
-            if (crit != null && crit !in 0f..0.5f) {
-                problems.add("ninjas.$id.critico = $crit precisa estar entre 0 e 0,5")
+            val rawShapes = row["formatos"]
+            if (rawShapes != null && rawShapes !is Map<*, *>) problems.add("ninjas.$id.formatos precisa ser um objeto")
+            val shapeMap: Map<*, *> = rawShapes as? Map<*, *> ?: emptyMap<String, Any?>()
+            fun shape(field: String): ShotShape {
+                val raw = shapeMap[field] ?: return ShotShape.SINGLE
+                return ShotShape.fromKey((raw as? String)?.trim()?.lowercase()) ?: run {
+                    problems.add(
+                        "ninjas.$id.formatos.$field = \"$raw\" precisa ser um de " +
+                            ShotShape.entries.joinToString { it.key }
+                    )
+                    ShotShape.SINGLE
+                }
             }
+            val shapes = ShotShapes(attack = shape("ataque"), skill = shape("habilidade"), ultimate = shape("ogi"))
             if (nature != null && nature !in BalanceTable.NATURES) {
                 problems.add("ninjas.$id.elemento = \"$nature\" precisa ser um de ${BalanceTable.NATURES.joinToString()}")
             }
@@ -158,7 +169,7 @@ object BalanceTableParser {
                 nature = nature,
                 maxHp = hp?.toInt(),
                 baseDmg = dmg?.toInt(),
-                critChance = crit,
+                shapes = shapes,
             )
         }
 

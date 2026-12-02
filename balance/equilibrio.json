@@ -1,6 +1,6 @@
 {
   "versaoFormato": 1,
-  "observacao": "Tabela de equilíbrio do Shinobi. O app DEV lê a branch dev; o app principal lê a main. Ninja sem linha aqui usa o cálculo automático do jogo.",
+  "observacao": "Tabela de equilíbrio do Shinobi. O app DEV lê a branch dev; o app principal lê a main. Ninja sem linha aqui usa o cálculo automático do jogo. formatos: unico (tiro normal), linha (atravessa) ou area (explosão maior).",
   "regras": {
     "chakraPorTurno": 15,
     "chakraAoAcertar": 20,
@@ -20,91 +20,143 @@
       "elemento": "relampago",
       "vida": 98,
       "dano": 24,
-      "critico": 0.05
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "area"
+      }
     },
     "vdfno_100384": {
       "nome": "Kabuto [Modo Sennin]",
       "elemento": "agua",
       "vida": 95,
       "dano": 25,
-      "critico": 0.08
+      "formatos": {
+        "ataque": "linha",
+        "habilidade": "linha",
+        "ogi": "area"
+      }
     },
     "vdfno_100364": {
       "nome": "Kakashi [Anbu]",
       "elemento": "relampago",
       "vida": 98,
       "dano": 24,
-      "critico": 0.05
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "linha"
+      }
     },
     "vdfno_100553": {
       "nome": "Killer B [Status Bijuu]",
       "elemento": "relampago",
       "vida": 116,
       "dano": 20,
-      "critico": 0.0
+      "formatos": {
+        "ataque": "linha",
+        "habilidade": "linha",
+        "ogi": "area"
+      }
     },
     "vdfno_100460": {
       "nome": "Minato Namikaze [Natal]",
       "elemento": "vento",
       "vida": 96,
       "dano": 24,
-      "critico": 0.08
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "unico"
+      }
     },
     "jifengmingren": {
       "nome": "Naruto",
       "elemento": "vento",
       "vida": 98,
       "dano": 23,
-      "critico": 0.05
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "unico"
+      }
     },
     "vdfno_100515": {
       "nome": "Obito Uchiha [Conexão da Dez Caudas]",
       "elemento": "fogo",
       "vida": 118,
       "dano": 20,
-      "critico": 0.0
+      "formatos": {
+        "ataque": "area",
+        "habilidade": "area",
+        "ogi": "area"
+      }
     },
     "peien": {
       "nome": "Pain: Deva",
       "elemento": "relampago",
       "vida": 93,
       "dano": 25,
-      "critico": 0.1
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "unico"
+      }
     },
     "vdfno_100501": {
       "nome": "Sai [Traje de Banho]",
       "elemento": "agua",
       "vida": 96,
       "dano": 24,
-      "critico": 0.05
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "area"
+      }
     },
     "Sasuke": {
       "nome": "Sasuke",
       "elemento": "relampago",
       "vida": 90,
       "dano": 26,
-      "critico": 0.08
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "linha",
+        "ogi": "linha"
+      }
     },
     "vdfno_100676": {
       "nome": "Sasuke Uchiha [Oriental]",
       "elemento": "relampago",
       "vida": 111,
       "dano": 22,
-      "critico": 0.0
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "area"
+      }
     },
     "vdfno_100341": {
       "nome": "Shino",
       "elemento": "terra",
       "vida": 102,
       "dano": 23,
-      "critico": 0.08
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "unico"
+      }
     },
     "vdfno_100356": {
       "nome": "Temari [Traje de Banho]",
       "elemento": "vento",
       "vida": 110,
       "dano": 21,
-      "critico": 0.0
+      "formatos": {
+        "ataque": "unico",
+        "habilidade": "unico",
+        "ogi": "area"
+      }
     }
   }
 }

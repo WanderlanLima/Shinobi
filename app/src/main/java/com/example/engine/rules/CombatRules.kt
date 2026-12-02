@@ -36,6 +36,12 @@ class CombatRules(val rules: BalanceRules) {
     fun chaseDamage(baseDmg: Int, isCrit: Boolean): Int =
         (baseDmg * rules.chaseFactor * critFactor(isCrit)).roundToInt()
 
+    /**
+     * Dano em quem foi pego no caminho de um tiro que atravessa ou na área de uma explosão,
+     * além do alvo principal: uma fração do golpe (sem crítico), a mesma da explosão.
+     */
+    fun secondaryDamage(primaryDamage: Int): Int = (primaryDamage * rules.splashFactor).roundToInt()
+
     /** Dano da explosão em quem estava perto de um tiro que caiu no chão. */
     fun splashDamage(baseDmg: Int): Int = (baseDmg * rules.splashFactor).roundToInt()
 
@@ -49,5 +55,12 @@ class CombatRules(val rules: BalanceRules) {
     companion object {
         /** O Ôgi exige o chakra cheio. */
         const val CHAKRA_MAX = 100f
+
+        /** Crítico: o tiro acerta a parte de cima do corpo (o terço superior). */
+        const val HEAD_ZONE = 1f / 3f
+
+        /** Acertou a parte de cima? [hitY] e [bodyTop] em coordenadas da tela (y cresce para baixo). */
+        fun isHeadHit(hitY: Float, bodyTop: Float, bodyHeight: Float): Boolean =
+            hitY < bodyTop + bodyHeight * HEAD_ZONE
     }
 }

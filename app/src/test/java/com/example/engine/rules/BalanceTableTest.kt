@@ -41,7 +41,8 @@ class BalanceTableTest {
             """
             {"versaoFormato": 1,
              "regras": {"chakraPorTurno": 12, "custoHabilidade": 30, "multOgi": 2.5},
-             "ninjas": {"vdfno_1": {"nome": "Shino", "elemento": "Terra", "vida": 110, "dano": 28, "critico": 0.08}}}
+             "ninjas": {"vdfno_1": {"nome": "Shino", "elemento": "Terra", "vida": 110, "dano": 28, "critico": 0.08,
+                                    "formatos": {"ataque": "unico", "habilidade": "Linha", "ogi": "area"}}}}
             """.trimIndent()
         )
         assertEquals(12f, table.rules.chakraPerTurn)
@@ -52,7 +53,7 @@ class BalanceTableTest {
         assertEquals("terra", shino.nature)
         assertEquals(110, shino.maxHp)
         assertEquals(28, shino.baseDmg)
-        assertEquals(0.08f, shino.critChance)
+        assertEquals(ShotShapes(ShotShape.SINGLE, ShotShape.LINE, ShotShape.AREA), shino.shapes)
     }
 
     @Test
@@ -71,7 +72,7 @@ class BalanceTableTest {
             """
             {"versaoFormato": 1,
              "regras": {"chakraPorTurno": 500, "custoHabilidade": "quarenta"},
-             "ninjas": {"x": {"vida": 9999, "dano": 10.5, "critico": 0.9, "elemento": "gelo"}}}
+             "ninjas": {"x": {"vida": 9999, "dano": 10.5, "formatos": {"ogi": "cone"}, "elemento": "gelo"}}}
             """.trimIndent()
         )
         assertEquals(problems.toString(), 6, problems.size)
@@ -79,7 +80,7 @@ class BalanceTableTest {
         assertTrue(problems.any { it.startsWith("regras.custoHabilidade") })
         assertTrue(problems.any { it.startsWith("ninjas.x.vida") })
         assertTrue(problems.any { it.startsWith("ninjas.x.dano") })
-        assertTrue(problems.any { it.startsWith("ninjas.x.critico") })
+        assertTrue(problems.any { it.startsWith("ninjas.x.formatos.ogi") })
         assertTrue(problems.any { it.startsWith("ninjas.x.elemento") })
     }
 
@@ -120,15 +121,22 @@ class BalanceTableTest {
         val result = BalanceApplier.apply(base, "sem_linha", BalanceTable.DEFAULT)
         assertEquals(base.maxHp, result.maxHp)
         assertEquals(base.baseDmg, result.baseDmg)
-        assertEquals(base.critChance, result.critChance)
         assertSame(base.nature, result.nature)
+        assertEquals(ShotShape.SINGLE, result.ultimate.shape)
     }
 
     @Test
     fun `linha da tabela substitui so o que define`() {
         val table = BalanceTable(
             rules = BalanceRules(skillCost = 30, skillMultiplier = 1.5f, ultimateMultiplier = 2.4f),
-            ninjas = mapOf("n1" to NinjaBalance(id = "n1", nature = "agua", maxHp = 130)),
+            ninjas = mapOf(
+                "n1" to NinjaBalance(
+                    id = "n1",
+                    nature = "agua",
+                    maxHp = 130,
+                    shapes = ShotShapes(attack = ShotShape.LINE, ultimate = ShotShape.AREA),
+                )
+            ),
         )
         val result = BalanceApplier.apply(kit(), "n1", table)
         assertEquals(130, result.maxHp)
@@ -139,6 +147,9 @@ class BalanceTableTest {
         assertEquals(1.5f, result.skill.damageMultiplier)
         assertEquals(2.4f, result.ultimate.damageMultiplier)
         assertEquals(1f, result.attack.damageMultiplier)
+        assertEquals(ShotShape.LINE, result.attack.shape)
+        assertEquals(ShotShape.SINGLE, result.skill.shape)
+        assertEquals(ShotShape.AREA, result.ultimate.shape)
     }
 
     @Test

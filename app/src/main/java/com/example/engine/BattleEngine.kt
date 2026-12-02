@@ -18,6 +18,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.engine.rules.BalanceStore
 import com.example.engine.rules.CombatRules
+import com.example.engine.rules.ShotShape
 import com.example.model.*
 import kotlin.math.PI
 import kotlin.math.abs
@@ -51,6 +52,10 @@ class ShinobiBattleEngine(
         /** O computador prevê até 6 s de voo; cada ponto da mira mostra 0,05 s. */
         private val AI_SIM_STEPS = ProjectilePhysics.stepsFor(6f)
         private val PREVIEW_STEPS_PER_DOT = ProjectilePhysics.stepsFor(0.05f)
+        /** Raio da explosão dos golpes de área (do centro do corpo de quem é pego). */
+        const val AREA_RADIUS = 130f
+        /** O tiro que atravessa segue por até 3 s depois do primeiro alvo. */
+        private val LINE_TRACE_STEPS = ProjectilePhysics.stepsFor(3f)
         const val MAX_ROUNDS_TEAM = 90
         const val MAX_TEAM_CHAIN = 9
         const val SPAWN_MARGIN = 110f
@@ -175,6 +180,8 @@ class ShinobiBattleEngine(
         var activeChaser: ChaseSkillSpec? = null,
         val usedChaserSlots: MutableSet<String> = mutableSetOf(),
         var comboCount: Int = 1,
+        /** O tiro acertou a parte de cima do corpo: o golpe sai crítico. */
+        val headshot: Boolean = false,
     )
 
     private data class FighterEntity(
@@ -1313,7 +1320,64 @@ class ShinobiBattleEngine(
         emitUi(true)
     }
 
-    private fun onProjectileImpact(x: Float, y: Float, hitFighter: FighterEntity?) {
+    /** O ponto (x, y) está dentro do corpo do lutador? */
+    private fun isBodyHit(o: FighterEntity, x: Float, y: Float): Boolean =
+        abs(x - o.x) < max(22f, o.runtime.bodyWidth * 0.45f) &&
+            y > o.y - o.runtime.bodyHeight &&
+            y < o.y + 4f
+
+    /**
+     * Inimigos que o golpe pega além do alvo principal: os que estão no resto do caminho do
+     * tiro (atravessa) ou perto do ponto de impacto (área).
+     */
+    private fun secondaryTargets(
+        att: FighterEntity,
+        primary: FighterEntity,
+        shape: ShotShape,
+        x: Float,
+        y: Float,
+        flight: ProjectilePhysics.State?,
+    ): List<FighterEntity> {
+        val candidates = livingEnemies(att).filter { it !== primary }
+        return when (shape) {
+            ShotShape.SINGLE -> emptyList()
+            ShotShape.AREA -> candidates.filter { f ->
+                hypot(x - f.x, y - (f.y - f.runtime.bodyHeight * 0.5f)) < AREA_RADIUS
+            }
+            ShotShape.LINE -> {
+                val s = flight ?: return emptyList()
+                val trace = ProjectilePhysics.State(s.x, s.y, s.vx, s.vy)
+                val pierced = LinkedHashSet<FighterEntity>()
+                repeat(LINE_TRACE_STEPS) {
+                    ProjectilePhysics.step(trace, wind)
+                    if (isSolid(trace.x, trace.y) || trace.y > WORLD_H + 200f ||
+                        trace.x < -160f || trace.x > WORLD_W + 160f
+                    ) return pierced.toList()
+                    candidates.firstOrNull { isBodyHit(it, trace.x, trace.y) }?.let { pierced.add(it) }
+                }
+                pierced.toList()
+            }
+        }
+    }
+
+    private fun applySecondaryHit(att: FighterEntity, target: FighterEntity, damage: Int) {
+        target.hp = max(0f, target.hp - damage)
+        target.hitFlash = 0.15f
+        att.totalDamage += damage
+        spawnImpactSparks(target.x, target.y - target.runtime.bodyHeight * 0.5f, false, att.runtime.entry.combat.nature)
+        dmgNumbers.add(
+            DamageNumber(target.x, target.y - target.runtime.bodyHeight - 8f, "$damage", 1.2f, false, false, Color.parseColor("#FCA5A5"))
+        )
+        playFighterRole(target, AnimRoleKey.HURT, loop = false, lockSec = 0.45f, actionEventOverride = AnimRoleKey.HURT)
+    }
+
+    private fun onProjectileImpact(
+        x: Float,
+        y: Float,
+        hitFighter: FighterEntity?,
+        headshot: Boolean = false,
+        flight: ProjectilePhysics.State? = null,
+    ) {
         val att = fighters[turnIndex]
         val actionChoice = projectile?.actionChoice ?: att.armedAction
         val isUlt = hitFighter != null && actionChoice == ActionChoice.ULTIMATE && att.chakra >= 100f
@@ -1322,7 +1386,10 @@ class ShinobiBattleEngine(
         projectile = null
 
         if (hitFighter == null) {
-            val craterR = 34f
+            // Errar não usa a técnica: vale o formato do ataque normal (área explode maior).
+            val areaShot = att.runtime.entry.combat.attack.shape == ShotShape.AREA
+            val craterR = if (areaShot) 48f else 34f
+            val splashRadius = if (areaShot) AREA_RADIUS else craterR + 34f
             carveCrater(x, y, craterR)
             spawnTerrainBurst(x, y, false, nature)
             shake = max(shake, 0.14f)
@@ -1330,7 +1397,7 @@ class ShinobiBattleEngine(
                 if (f.hp <= 0f) continue
                 if (teamSize > 1 && f.team == att.team && f !== att) continue
                 val dist = hypot(x - f.x, y - (f.y - f.runtime.bodyHeight * 0.5f))
-                if (dist < craterR + 34f) {
+                if (dist < splashRadius) {
                     val splashDmg = combatRules.splashDamage(att.runtime.entry.combat.baseDmg)
                     f.hp = max(0f, f.hp - splashDmg)
                     f.hitFlash = 0.15f
@@ -1353,7 +1420,16 @@ class ShinobiBattleEngine(
         spawnImpactSparks(x, y, false, nature)
         shake = max(shake, 0.18f)
         audioEngine.playSynth(SynthKind.HIT)
-        pushCallout(if (isUlt) "ÔGI ATIVADO!" else "ACERTOU!", x, y - 20f, Color.parseColor("#FDE047"))
+        pushCallout(
+            when {
+                isUlt -> "ÔGI ATIVADO!"
+                headshot -> "CRÍTICO!"
+                else -> "ACERTOU!"
+            },
+            x,
+            y - 20f,
+            Color.parseColor("#FDE047"),
+        )
         phase = BattlePhase.AFTER
         afterTimer = 1.3f
 
@@ -1372,6 +1448,14 @@ class ShinobiBattleEngine(
             ActionChoice.SKILL -> att.runtime.entry.combat.skill
             ActionChoice.ATTACK -> att.runtime.entry.combat.attack
         }
+        // Atravessa / área: os outros inimigos pegos levam uma fração do golpe, já no impacto.
+        val secondaryDamage = combatRules.secondaryDamage(
+            combatRules.strikeDamage(att.runtime.entry.combat.baseDmg, specForChoice.damageMultiplier, isCrit = false)
+        )
+        for (other in secondaryTargets(att, hitFighter, specForChoice.shape, x, y, flight)) {
+            applySecondaryHit(att, other, secondaryDamage)
+        }
+
         val stopDist = computeStrikeStopDistance(att, roleForChoice, specForChoice.animSlug)
         focus[hitFighter.team] = hitFighter.index
         val x1 = strikeStandX(hitFighter.x, att.x, stopDist)
@@ -1392,6 +1476,7 @@ class ShinobiBattleEngine(
             xChaseStart = att.x,
             xChaseEnd = hitFighter.x,
             lastCausedState = ChaseState.POPUP,
+            headshot = headshot,
         )
         dash = dashSeq
         emitUi(true)
@@ -1482,7 +1567,8 @@ class ShinobiBattleEngine(
 
         if (isChase && d.activeChaser != null) {
             val ch = d.activeChaser!!
-            val isCrit = Random.nextFloat() < combat.critChance
+            // Perseguição não é mirada: sem crítico.
+            val isCrit = false
             val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit)
             val anim = playFighterRole(
                 att,
@@ -1533,7 +1619,8 @@ class ShinobiBattleEngine(
             ActionChoice.ATTACK -> att.chakra = combatRules.chakraAfterAttackHit(att.chakra, sealed = att.seal > 0)
         }
 
-        val isCrit = Random.nextFloat() < combat.critChance
+        // Crítico pela precisão: o tiro acertou a parte de cima do corpo.
+        val isCrit = d.headshot
         val totalDamage = combatRules.strikeDamage(combat.baseDmg, spec.damageMultiplier, isCrit)
         val anim = playFighterRole(
             att,
@@ -2053,13 +2140,19 @@ class ShinobiBattleEngine(
                 pr.trail.add(pr.x to pr.y)
                 if (pr.trail.size > 30) pr.trail.removeAt(0)
 
-                val struck = livingEnemies(active).firstOrNull { o ->
-                    abs(pr.x - o.x) < max(22f, o.runtime.bodyWidth * 0.45f) &&
-                        pr.y > o.y - o.runtime.bodyHeight &&
-                        pr.y < o.y + 4f
-                }
+                val struck = livingEnemies(active).firstOrNull { o -> isBodyHit(o, pr.x, pr.y) }
                 when {
-                    struck != null -> onProjectileImpact(pr.x, pr.y, struck)
+                    struck != null -> onProjectileImpact(
+                        pr.x,
+                        pr.y,
+                        struck,
+                        headshot = CombatRules.isHeadHit(
+                            hitY = pr.y,
+                            bodyTop = struck.y - struck.runtime.bodyHeight,
+                            bodyHeight = struck.runtime.bodyHeight,
+                        ),
+                        flight = ProjectilePhysics.State(pr.x, pr.y, pr.vx, pr.vy),
+                    )
                     isSolid(pr.x, pr.y) -> onProjectileImpact(pr.x, pr.y, null)
                     pr.x < -160f || pr.x > WORLD_W + 160f || pr.y > WORLD_H + 200f -> {
                         projectile = null

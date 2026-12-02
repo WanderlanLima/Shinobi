@@ -6,10 +6,12 @@ import kotlin.random.Random
 /**
  * Simulador de duelos para conferir o equilíbrio da tabela.
  *
- * Usa as mesmas regras do jogo (CombatRules) e os valores da tabela: vida, dano, crítico,
- * custo e multiplicadores das técnicas e ganho de chakra. A mira é representada por uma
- * chance de acerto igual para todos, sem física: o simulador mede se os NÚMEROS de um ninja
- * o deixam forte ou fraco demais. Vento, terreno e física são avaliados jogando no app DEV.
+ * Usa as mesmas regras do jogo (CombatRules) e os valores da tabela: vida, dano, formato do
+ * tiro, custo e multiplicadores das técnicas e ganho de chakra. A mira é representada por
+ * chances iguais para todos (acertar o corpo, acertar a parte de cima = crítico), sem física:
+ * o simulador mede se os NÚMEROS de um ninja o deixam forte ou fraco demais. Vento, terreno e
+ * física são avaliados jogando no app DEV. Em duelo 1 contra 1 não há segundo inimigo para o
+ * tiro que atravessa ou para a área; o efeito da área aparece nos tiros que caem perto.
  *
  * Por enquanto ele não considera combos de perseguição nem efeitos (chamas, veneno...),
  * porque esses ainda não estão na tabela; eles entram aqui quando entrarem nela.
@@ -21,8 +23,12 @@ class BattleSimulator(
     data class Settings(
         /** Chance de um tiro acertar o corpo do alvo. */
         val hitChance: Float = 0.55f,
+        /** Entre os acertos, quantos pegam a parte de cima do corpo (crítico). */
+        val headHitShare: Float = CombatRules.HEAD_ZONE,
         /** Entre os tiros que erram, quantos ainda pegam o alvo na explosão. */
         val splashChance: Float = 0.3f,
+        /** O mesmo, para o ataque normal de área (explosão maior). */
+        val areaSplashChance: Float = 0.5f,
         /** Chance de usar a habilidade quando há chakra (igual à do computador do jogo). */
         val skillUseChance: Float = 0.45f,
         val maxRounds: Int = 50,
@@ -31,7 +37,13 @@ class BattleSimulator(
         val seed: Int = 20261202,
     )
 
-    data class Fighter(val id: String, val name: String, val maxHp: Int, val baseDmg: Int, val critChance: Float)
+    data class Fighter(
+        val id: String,
+        val name: String,
+        val maxHp: Int,
+        val baseDmg: Int,
+        val attackShape: ShotShape = ShotShape.SINGLE,
+    )
 
     data class NinjaResult(
         val fighter: Fighter,
@@ -58,7 +70,7 @@ class BattleSimulator(
             name = it.name ?: it.id,
             maxHp = it.maxHp ?: DEFAULT_HP,
             baseDmg = it.baseDmg ?: DEFAULT_DMG,
-            critChance = it.critChance ?: DEFAULT_CRIT,
+            attackShape = it.shapes.attack,
         )
     }
 
@@ -115,7 +127,7 @@ class BattleSimulator(
                 else -> Choice.ATTACK
             }
             if (random.nextFloat() < settings.hitChance) {
-                val crit = random.nextFloat() < me.f.critChance
+                val crit = random.nextFloat() < settings.headHitShare
                 val mult = when (choice) {
                     Choice.ULTIMATE -> table.rules.ultimateMultiplier
                     Choice.SKILL -> table.rules.skillMultiplier
@@ -129,7 +141,8 @@ class BattleSimulator(
                 }
             } else {
                 // Errar não gasta chakra (a técnica só é usada quando acerta), como no jogo.
-                if (random.nextFloat() < settings.splashChance) foe.hp -= rules.splashDamage(me.f.baseDmg)
+                val splash = if (me.f.attackShape == ShotShape.AREA) settings.areaSplashChance else settings.splashChance
+                if (random.nextFloat() < splash) foe.hp -= rules.splashDamage(me.f.baseDmg)
                 me.chakra = rules.chakraAfterMiss(me.chakra, sealed = false)
             }
             if (foe.hp <= 0f) return turn to ownTurns[turn]
@@ -150,7 +163,6 @@ class BattleSimulator(
     companion object {
         const val DEFAULT_HP = 100
         const val DEFAULT_DMG = 24
-        const val DEFAULT_CRIT = 0.08f
 
         /** Relatório em Markdown para o resumo do GitHub. */
         fun toMarkdown(report: Report): String = buildString {
@@ -159,7 +171,8 @@ class BattleSimulator(
             appendLine()
             appendLine(
                 "Duelos 1 contra 1 com as regras e a tabela de equilíbrio. Acerto ${pct(s.hitChance)} " +
-                    "para todos (sem física), ${s.duelsPerPair} duelos por par. Faixa saudável: 40% a 60% de vitórias."
+                    "para todos, ${pct(s.headHitShare)} dos acertos na parte de cima (crítico), sem física; " +
+                    "${s.duelsPerPair} duelos por par. Faixa saudável: 40% a 60% de vitórias."
             )
             appendLine()
             val out = report.outliers
@@ -169,7 +182,7 @@ class BattleSimulator(
                 appendLine("**Atenção:** ${out.joinToString { "${it.fighter.name} (${pct(it.winRate)})" }}.")
             }
             appendLine()
-            appendLine("| Ninja | Vitórias | Vida | Dano | Crítico | Turnos até vencer |")
+            appendLine("| Ninja | Vitórias | Vida | Dano | Tiro do ataque | Turnos até vencer |")
             appendLine("|---|---:|---:|---:|---:|---:|")
             for (r in report.results) {
                 val flag = when {
@@ -179,7 +192,7 @@ class BattleSimulator(
                 }
                 appendLine(
                     "| ${r.fighter.name}$flag | ${pct(r.winRate)} | ${r.fighter.maxHp} | ${r.fighter.baseDmg} | " +
-                        "${pct(r.fighter.critChance)} | ${"%.1f".format(r.avgTurnsToWin)} |"
+                        "${r.fighter.attackShape.label} | ${"%.1f".format(r.avgTurnsToWin)} |"
                 )
             }
         }
