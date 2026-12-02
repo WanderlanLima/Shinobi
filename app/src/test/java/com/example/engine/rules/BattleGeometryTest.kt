@@ -1,6 +1,5 @@
 package com.example.engine.rules
 
-import com.example.engine.BattleEngine
 import com.example.engine.BattleGeometry
 import com.example.engine.BattleGeometry.Body
 import org.junit.Assert.assertFalse
@@ -14,8 +13,8 @@ import kotlin.random.Random
  * acontecia no mapa. Estes testes usam as distâncias do jogo.)
  */
 class BattleGeometryTest {
-    private val worldW = BattleEngine.WORLD_W.toFloat()
-    private val margin = BattleEngine.SPAWN_MARGIN
+    private val worldW = BattleGeometry.WORLD_W.toFloat()
+    private val margin = BattleGeometry.SPAWN_MARGIN
     private val bodyH = 90f
     private val ground = 600f
 

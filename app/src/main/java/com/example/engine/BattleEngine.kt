@@ -42,7 +42,7 @@ class ShinobiBattleEngine(
     private val onUiUpdate: (BattleUiSnapshot) -> Unit,
 ) {
     companion object {
-        const val WORLD_W = 1800
+        const val WORLD_W = BattleGeometry.WORLD_W
         const val WORLD_H = 760
         const val GRAVITY = ProjectilePhysics.GRAVITY
         /** Altura no topo do campo coberta pela pílula de turno e vento, em dp. */
@@ -58,7 +58,7 @@ class ShinobiBattleEngine(
         private const val LINE_FX_SPACING = 60f
         const val MAX_ROUNDS_TEAM = 90
         const val MAX_TEAM_CHAIN = 9
-        const val SPAWN_MARGIN = 110f
+        const val SPAWN_MARGIN = BattleGeometry.SPAWN_MARGIN
         const val TURN_TIME_SEC = 30f
         const val MOVE_BUDGET = 190f
         // Janela (em unidades do mundo, relativa aos pés) analisada para localizar a explosão

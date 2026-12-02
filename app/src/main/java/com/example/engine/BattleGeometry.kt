@@ -10,6 +10,12 @@ import kotlin.random.Random
  * posições e alcances do jogo.
  */
 object BattleGeometry {
+    /** Largura do mundo da batalha. */
+    const val WORLD_W = 1800
+
+    /** Distância das bordas onde ninguém nasce. */
+    const val SPAWN_MARGIN = 110f
+
     /** Golpe de área: pega quem tem o centro do corpo a até esta distância do impacto. */
     const val AREA_RADIUS = 300f
 
