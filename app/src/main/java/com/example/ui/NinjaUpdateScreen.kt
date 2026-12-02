@@ -145,7 +145,7 @@ fun NinjaUpdateScreen(
                     modifier = Modifier.testTag("ninja_update_name"),
                 )
                 val details = listOfNotNull(
-                    ninja?.let { "Versão ${it.version}" },
+                    ninja?.let { "Versão ${it.version}" + if (it.isDev) " (DEV)" else "" },
                     ninja?.size?.takeIf { it > 0L }?.let { formatMb(it) },
                 ).joinToString(" · ")
                 if (details.isNotEmpty()) {

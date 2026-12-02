@@ -1,6 +1,7 @@
 package com.example.sync
 
 import android.content.Context
+import com.example.BuildConfig
 import com.example.importer.NinjaImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,10 +18,22 @@ import java.util.concurrent.TimeUnit
  * Catálogo de ninjas publicado pelo Studio em um GitHub Release.
  * O manifesto (`manifest.json`) fica no mesmo release dos pacotes `<id>_v<versão>.zip`
  * e das miniaturas `<id>_v<versão>_miniatura.png`.
+ *
+ * Há dois canais: `ninjas` (produção) e `ninjas-dev` (testes). O app principal lê só
+ * produção. O app de desenvolvimento (IS_DEV) lê os dois: o que estiver em `ninjas-dev`
+ * substitui o mesmo ninja de produção, e o resto vem de produção. Sem a release de dev,
+ * o app de desenvolvimento simplesmente mostra o catálogo de produção.
  */
 object NinjaReleaseConfig {
-    const val MANIFEST_URL =
-        "https://github.com/WanderlanLima/Shinobi/releases/download/ninjas/manifest.json"
+    private const val RELEASES = "https://github.com/WanderlanLima/Shinobi/releases/download"
+    const val CHANNEL_PROD = "ninjas"
+    const val CHANNEL_DEV = "ninjas-dev"
+
+    fun manifestUrl(channel: String): String = "$RELEASES/$channel/manifest.json"
+
+    /** Canais lidos por este build, do de maior prioridade para o de menor. */
+    val channels: List<String> =
+        if (BuildConfig.IS_DEV) listOf(CHANNEL_DEV, CHANNEL_PROD) else listOf(CHANNEL_PROD)
 }
 
 data class RemoteNinja(
@@ -32,7 +45,13 @@ data class RemoteNinja(
     val version: Int,
     val size: Long,
     val sha256: String?,
-)
+    /** Release de onde o pacote vem: `ninjas` ou `ninjas-dev`. */
+    val channel: String = NinjaReleaseConfig.CHANNEL_PROD,
+) {
+    /** Identifica o pacote instalado: a mesma versão em canais diferentes é outro pacote. */
+    val revision: String get() = "$channel:$version"
+    val isDev: Boolean get() = channel == NinjaReleaseConfig.CHANNEL_DEV
+}
 
 /** Resultado da verificação: quais ninjas estão pendentes, sem baixar nada. */
 data class NinjaCheckResult(
@@ -81,7 +100,7 @@ class NinjaSync(
         try {
             val catalog = fetchCatalog()
             val installed = readInstalled()
-            NinjaCheckResult(pending = catalog.filter { installed[it.id] != it.version })
+            NinjaCheckResult(pending = catalog.filter { installed[it.id] != it.revision })
         } catch (e: Exception) {
             NinjaCheckResult(
                 pending = emptyList(),
@@ -122,7 +141,7 @@ class NinjaSync(
                 if (report == null || !report.ok) {
                     throw IOException(report?.error ?: "pacote não reconhecido")
                 }
-                installed[ninja.id] = ninja.version
+                installed[ninja.id] = ninja.revision
                 writeInstalled(installed)
                 updated.add(ninja.name)
             } catch (e: Exception) {
@@ -139,7 +158,7 @@ class NinjaSync(
      */
     fun thumbFile(ninja: RemoteNinja): File? {
         val url = ninja.thumbUrl ?: return null
-        val target = File(thumbDir, "${ninja.id}_v${ninja.version}.png")
+        val target = File(thumbDir, "${ninja.channel}_${ninja.id}_v${ninja.version}.png")
         if (target.exists() && target.length() > 0) return target
         return try {
             val request = Request.Builder().url(url).build()
@@ -156,16 +175,32 @@ class NinjaSync(
         }
     }
 
+    /**
+     * Junta os canais deste build. Um ninja aparece uma vez só, vindo do canal de maior
+     * prioridade que o tenha. Um canal sem release (404) é ignorado; o de produção é obrigatório.
+     */
     private fun fetchCatalog(): List<RemoteNinja> {
+        val byId = LinkedHashMap<String, RemoteNinja>()
+        for (channel in NinjaReleaseConfig.channels) {
+            val required = channel == NinjaReleaseConfig.CHANNEL_PROD
+            val entries = fetchChannel(channel, required) ?: continue
+            for (ninja in entries) byId.putIfAbsent(ninja.id, ninja)
+        }
+        return byId.values.toList()
+    }
+
+    private fun fetchChannel(channel: String, required: Boolean): List<RemoteNinja>? {
+        val manifestUrl = NinjaReleaseConfig.manifestUrl(channel)
         val request = Request.Builder()
-            .url(NinjaReleaseConfig.MANIFEST_URL)
+            .url(manifestUrl)
             .header("Cache-Control", "no-cache")
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            if (response.code == 404 && !required) return null
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code} em $channel")
             val json = JSONObject(response.body?.string() ?: throw IOException("manifesto vazio"))
             val arr = json.optJSONArray("ninjas") ?: return emptyList()
-            val base = NinjaReleaseConfig.MANIFEST_URL.substringBeforeLast('/') + "/"
+            val base = manifestUrl.substringBeforeLast('/') + "/"
             return (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -179,6 +214,7 @@ class NinjaSync(
                     version = o.optInt("version", 1),
                     size = o.optLong("size", 0L),
                     sha256 = o.optString("sha256").takeIf { it.isNotBlank() }?.lowercase(),
+                    channel = channel,
                 )
             }
         }
@@ -257,21 +293,34 @@ class NinjaSync(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun readInstalled(): MutableMap<String, Int> {
-        val map = mutableMapOf<String, Int>()
-        val raw = prefs.getString(KEY_INSTALLED, null) ?: return map
-        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return map
-        for (key in json.keys()) map[key] = json.optInt(key, 0)
+    /**
+     * Pacote instalado de cada ninja, como "canal:versão". Instalações antigas só guardavam
+     * a versão (sempre do canal de produção) e são lidas como "ninjas:<versão>".
+     */
+    private fun readInstalled(): MutableMap<String, String> {
+        val map = mutableMapOf<String, String>()
+        prefs.getString(KEY_INSTALLED, null)
+            ?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+            ?.let { json -> for (key in json.keys()) map[key] = json.optString(key) }
+        if (map.isNotEmpty()) return map
+        prefs.getString(KEY_INSTALLED_V1, null)
+            ?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+            ?.let { json ->
+                for (key in json.keys()) {
+                    map[key] = "${NinjaReleaseConfig.CHANNEL_PROD}:${json.optInt(key, 0)}"
+                }
+            }
         return map
     }
 
-    private fun writeInstalled(map: Map<String, Int>) {
+    private fun writeInstalled(map: Map<String, String>) {
         val json = JSONObject()
-        map.forEach { (id, version) -> json.put(id, version) }
+        map.forEach { (id, revision) -> json.put(id, revision) }
         prefs.edit().putString(KEY_INSTALLED, json.toString()).apply()
     }
 
     private companion object {
-        const val KEY_INSTALLED = "installed_versions_v1"
+        const val KEY_INSTALLED = "installed_revisions_v2"
+        const val KEY_INSTALLED_V1 = "installed_versions_v1"
     }
 }
