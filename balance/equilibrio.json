@@ -12,7 +12,10 @@
     "fatorExplosao": 0.38,
     "fatorPerseguicao": 0.55,
     "danoChamas": 5,
-    "danoVeneno": 4
+    "danoVeneno": 4,
+    "lavaRodadaInicio": 15,
+    "lavaSubidaPorTurno": 30,
+    "lavaDano": 25
   },
   "elementos": {
     "vantagem": 0.1,

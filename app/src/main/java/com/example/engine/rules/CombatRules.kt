@@ -47,6 +47,18 @@ class CombatRules(val rules: BalanceRules) {
     fun splashDamage(baseDmg: Int, advantage: Float = 1f): Int =
         (baseDmg * rules.splashFactor * advantage).roundToInt()
 
+    /**
+     * Altura da lava (y da superfície; a tela cresce para baixo) no começo do turno [round].
+     * Antes de [BalanceRules.lavaStartRound] ela fica abaixo do mapa ([worldH]).
+     */
+    fun lavaLevel(round: Int, worldH: Float): Float {
+        val turns = round - rules.lavaStartRound + 1
+        if (turns <= 0) return worldH
+        return worldH - turns * rules.lavaRisePerTurn
+    }
+
+    val lavaDamagePerTurn: Int get() = rules.lavaDamage
+
     val burnDamagePerTurn: Int get() = rules.burnDamage
     val poisonDamagePerTurn: Int get() = rules.poisonDamage
 

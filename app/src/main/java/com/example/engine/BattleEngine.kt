@@ -261,6 +261,11 @@ class ShinobiBattleEngine(
     private data class FireZone(val x: Float, val y: Float, val radius: Float, var turnsLeft: Int, var emitClock: Float = 0f)
     private val fireZones = mutableListOf<FireZone>()
 
+    /** Lava do final da partida: [lavaTarget] é a altura do turno; [lavaLevel] sobe até ela aos poucos. */
+    private var lavaTarget = WORLD_H.toFloat()
+    private var lavaLevel = WORLD_H.toFloat()
+    private var lavaBubbleClock = 0f
+
     private fun motionOf(f: FighterEntity): ProjectilePhysics.Motion =
         ElementEffects.motionFor(f.runtime.entry.combat.nature, elementRules)
 
@@ -336,6 +341,7 @@ class ShinobiBattleEngine(
     // Reusable Paints
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val lavaPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val textStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -1189,6 +1195,7 @@ class ShinobiBattleEngine(
             pushCallout("Veneno -$dot", active.x, active.y - active.runtime.bodyHeight - 18f, Color.parseColor("#A855F7"))
         }
         applyFireZones(active)
+        applyLava(active)
         if (active.slow > 0) active.slow--
         if (active.seal > 0) active.seal--
 
@@ -1410,6 +1417,88 @@ class ShinobiBattleEngine(
         }
         fireZones.forEach { it.turnsLeft-- }
         fireZones.removeAll { it.turnsLeft <= 0 }
+    }
+
+    /** Começo do turno: a lava sobe e queima quem começa o turno com os pés nela. */
+    private fun applyLava(active: FighterEntity) {
+        val start = BalanceStore.current.rules.lavaStartRound
+        lavaTarget = combatRules.lavaLevel(round, WORLD_H.toFloat())
+        val calloutY = active.y - active.runtime.bodyHeight - 46f
+        when (start - round) {
+            2 -> pushCallout("A lava sobe em 2 turnos!", active.x, calloutY, Color.parseColor("#FB923C"))
+            1 -> pushCallout("A lava sobe no próximo turno!", active.x, calloutY, Color.parseColor("#FB923C"))
+            0 -> {
+                pushCallout("A LAVA ESTÁ SUBINDO!", active.x, calloutY, Color.parseColor("#EF4444"))
+                shake = max(shake, 0.35f)
+            }
+        }
+        if (active.hp > 0f && active.y >= lavaTarget) {
+            val dot = combatRules.lavaDamagePerTurn
+            active.hp = max(0f, active.hp - dot)
+            active.hitFlash = 0.2f
+            pushCallout("Lava -$dot", active.x, active.y - active.runtime.bodyHeight - 24f, Color.parseColor("#EF4444"))
+            dmgNumbers.add(
+                DamageNumber(active.x, active.y - active.runtime.bodyHeight - 10f, "-$dot", 1.3f, false, false, Color.parseColor("#EF4444"))
+            )
+        }
+    }
+
+    /** A lava sobe suave até a altura do turno e solta bolhas. */
+    private fun updateLava(dt: Float) {
+        lavaLevel += (lavaTarget - lavaLevel) * min(1f, dt * 1.5f)
+        if (lavaLevel >= WORLD_H - 1f) return
+        lavaBubbleClock -= dt
+        if (lavaBubbleClock > 0f) return
+        lavaBubbleClock = 0.12f
+        val bx = Random.nextFloat() * WORLD_W
+        particles.add(
+            SimpleParticle(
+                "circle", bx, lavaLevel + 6f,
+                0f, -30f - Random.nextFloat() * 40f, 0f,
+                0.6f, 0.6f, 2.5f + Random.nextFloat() * 3.5f,
+                color = if (Random.nextBoolean()) Color.parseColor("#FDBA74") else Color.parseColor("#FDE047"),
+            )
+        )
+    }
+
+    private fun drawLava(canvas: Canvas, nowMs: Long) {
+        if (lavaLevel >= WORLD_H - 1f) return
+        val top = lavaLevel
+        val t = nowMs / 1000f
+        val path = Path().apply {
+            moveTo(0f, WORLD_H.toFloat() + 40f)
+            lineTo(0f, top)
+            var x = 0f
+            while (x <= WORLD_W) {
+                lineTo(x, top + sin(x / 60f + t * 2.2f) * 5f + sin(x / 23f - t * 3.1f) * 2f)
+                x += 12f
+            }
+            lineTo(WORLD_W.toFloat(), WORLD_H.toFloat() + 40f)
+            close()
+        }
+        lavaPaint.shader = LinearGradient(
+            0f, top, 0f, WORLD_H.toFloat(),
+            intArrayOf(Color.parseColor("#FDBA74"), Color.parseColor("#F97316"), Color.parseColor("#B91C1C"), Color.parseColor("#450A0A")),
+            floatArrayOf(0f, 0.08f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        lavaPaint.alpha = 235
+        canvas.drawPath(path, lavaPaint)
+        // brilho na superfície
+        strokePaint.shader = null
+        strokePaint.color = Color.parseColor("#FEF3C7")
+        strokePaint.alpha = 200
+        strokePaint.strokeWidth = 3f
+        val edge = Path().apply {
+            moveTo(0f, top)
+            var x = 0f
+            while (x <= WORLD_W) {
+                lineTo(x, top + sin(x / 60f + t * 2.2f) * 5f + sin(x / 23f - t * 3.1f) * 2f)
+                x += 12f
+            }
+        }
+        canvas.drawPath(edge, strokePaint)
+        strokePaint.alpha = 255
     }
 
     /** Chamas subindo das zonas em chamas. */
@@ -2259,6 +2348,7 @@ class ShinobiBattleEngine(
 
         if (dash != null) updateDash(dt)
         updateFireZones(dt)
+        updateLava(dt)
 
         if ((phase == BattlePhase.AIM || phase == BattlePhase.AI) && active.hp <= 0f) {
             aim = null
@@ -2530,6 +2620,9 @@ class ShinobiBattleEngine(
 
         // 6. Front effects
         EffectRenderer.drawActiveEffectsLayer(canvas, effects, "front", nowMs, getFighterPos)
+
+        // 6b. Lava do final da partida (na frente dos ninjas: quem está nela aparece afundado)
+        drawLava(canvas, nowMs)
 
         // 7. Aiming trajectory preview
         val curAim = aim

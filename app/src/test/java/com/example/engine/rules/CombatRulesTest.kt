@@ -67,6 +67,15 @@ class CombatRulesTest {
     }
 
     @Test
+    fun `lava comeca no turno da tabela e sobe a cada turno`() {
+        val lava = CombatRules(BalanceRules(lavaStartRound = 15, lavaRisePerTurn = 30f))
+        assertEquals(760f, lava.lavaLevel(1, 760f))
+        assertEquals(760f, lava.lavaLevel(14, 760f))
+        assertEquals(730f, lava.lavaLevel(15, 760f))
+        assertEquals(460f, lava.lavaLevel(24, 760f))
+    }
+
+    @Test
     fun `dano secundario e uma fracao do golpe`() {
         assertEquals(13, rules.secondaryDamage(33)) // 33 × 0,38 = 12,5
         assertEquals(0, rules.secondaryDamage(0))

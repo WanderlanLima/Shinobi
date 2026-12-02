@@ -33,6 +33,13 @@ class BattleSimulator(
         val areaSplashChance: Float = 0.5f,
         /** Chance de o alvo ainda estar no chão em chamas no começo do turno dele. */
         val fireStayChance: Float = 0.5f,
+        /**
+         * Turnos depois do começo da lava até ela alcançar o chão mais baixo do mapa (em média
+         * ~210 px abaixo do topo do terreno). Daí em diante, cada ninja começa o turno nela com
+         * [lavaTouchChance] (pode ter subido num morro).
+         */
+        val lavaReachTurns: Int = 7,
+        val lavaTouchChance: Float = 0.5f,
         /** Chance de usar a habilidade quando há chakra (igual à do computador do jogo). */
         val skillUseChance: Float = 0.45f,
         val maxRounds: Int = 50,
@@ -132,14 +139,21 @@ class BattleSimulator(
         val players = arrayOf(State(a), State(b))
         var turn = if (aStarts) 0 else 1
         val ownTurns = IntArray(2)
-        // Uma "rodada" do jogo é um turno de cada lado.
-        for (step in 0 until settings.maxRounds * 2) {
+        // No jogo, a "rodada" conta cada turno (o de qualquer ninja), até o limite da partida.
+        for (step in 0 until settings.maxRounds) {
             val me = players[turn]
             val foe = players[1 - turn]
             ownTurns[turn]++
             if (me.fireTurns > 0) {
                 me.fireTurns--
                 if (random.nextFloat() < settings.fireStayChance) me.hp -= table.rules.elements.fireDamage
+                if (me.hp <= 0f) return (1 - turn) to ownTurns[1 - turn]
+            }
+            val round = step + 1
+            if (round >= table.rules.lavaStartRound + settings.lavaReachTurns &&
+                random.nextFloat() < settings.lavaTouchChance
+            ) {
+                me.hp -= table.rules.lavaDamage
                 if (me.hp <= 0f) return (1 - turn) to ownTurns[1 - turn]
             }
             me.chakra = rules.chakraAtTurnStart(me.chakra, sealed = false)

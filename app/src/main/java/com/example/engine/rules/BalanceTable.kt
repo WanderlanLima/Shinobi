@@ -23,6 +23,12 @@ data class BalanceRules(
     val burnDamage: Int = 5,
     val poisonDamage: Int = 4,
     val elements: ElementRules = ElementRules(),
+    /** Turno (contando todos os ninjas) em que a lava começa a subir. */
+    val lavaStartRound: Int = 15,
+    /** Quanto a lava sobe a cada turno, em pixels do mapa (o mapa tem 760 de altura). */
+    val lavaRisePerTurn: Float = 30f,
+    /** Dano em quem começa o turno com os pés na lava. */
+    val lavaDamage: Int = 25,
 )
 
 data class NinjaBalance(
@@ -118,6 +124,9 @@ object BalanceTableParser {
             burnDamage = i("danoChamas", defaults.burnDamage, DOT_RANGE),
             poisonDamage = i("danoVeneno", defaults.poisonDamage, DOT_RANGE),
             elements = parseElements(root["elementos"], problems),
+            lavaStartRound = i("lavaRodadaInicio", defaults.lavaStartRound, 1..200),
+            lavaRisePerTurn = f("lavaSubidaPorTurno", defaults.lavaRisePerTurn, 0f..200f),
+            lavaDamage = i("lavaDano", defaults.lavaDamage, 0..200),
         )
 
         val ninjas = linkedMapOf<String, NinjaBalance>()
