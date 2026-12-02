@@ -1,5 +1,9 @@
 package com.example.ui
 
+import androidx.compose.runtime.collectAsState
+
+import com.example.model.AiDifficulty
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -60,6 +64,7 @@ fun MenuScreen(
     onChangeTeamSize: (TeamSize) -> Unit,
     onStartMode: (GameMode) -> Unit,
 ) {
+    val aiDifficulty = viewModel.uiState.collectAsState().value.aiDifficulty
     val embers = remember {
         List(14) { i ->
             EmberSeed(
@@ -181,6 +186,8 @@ fun MenuScreen(
                         ActionButtonsColumn(
                             teamSize = teamSize,
                             onChangeTeamSize = onChangeTeamSize,
+                            aiDifficulty = aiDifficulty,
+                            onChangeDifficulty = viewModel::setAiDifficulty,
                             onStartMode = onStartMode,
                             modifier = Modifier.width(if (isCompactHeight) 300.dp else 360.dp),
                         )
@@ -202,6 +209,8 @@ fun MenuScreen(
                         ActionButtonsColumn(
                             teamSize = teamSize,
                             onChangeTeamSize = onChangeTeamSize,
+                            aiDifficulty = aiDifficulty,
+                            onChangeDifficulty = viewModel::setAiDifficulty,
                             onStartMode = onStartMode,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -300,6 +309,8 @@ private fun HeroAndCrewSection(
 private fun ActionButtonsColumn(
     teamSize: TeamSize,
     onChangeTeamSize: (TeamSize) -> Unit,
+    aiDifficulty: AiDifficulty,
+    onChangeDifficulty: (AiDifficulty) -> Unit,
     onStartMode: (GameMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -332,6 +343,38 @@ private fun ActionButtonsColumn(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) ShinobiBgDeep else ShinobiTextSecondary,
+                    )
+                }
+            }
+        }
+
+        // Nível do computador (vale para o modo contra a IA)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(ShinobiSurface.copy(alpha = 0.9f))
+                .border(1.dp, ShinobiBorderLight, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AiDifficulty.entries.forEach { level ->
+                val selected = aiDifficulty == level
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (selected) ShinobiAmber else Color.Transparent)
+                        .testTag("ai_level_${level.name.lowercase()}")
+                        .clickable { onChangeDifficulty(level) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "IA ${level.label}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
                         fontWeight = FontWeight.Bold,
                         color = if (selected) ShinobiBgDeep else ShinobiTextSecondary,
                     )

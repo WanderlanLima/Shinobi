@@ -76,6 +76,28 @@ class CombatRulesTest {
     }
 
     @Test
+    fun `toque no momento certo so vale no fim do anel`() {
+        val tap = CombatRules(BalanceRules(comboTapDuration = 0.8f, comboTapWindow = 0.3f, comboTapBonus = 0.15f))
+        // janela: de 0,56 s a 0,80 s
+        assertFalse(tap.isComboTapOnTime(0.2f))
+        assertFalse(tap.isComboTapOnTime(0.55f))
+        assertTrue(tap.isComboTapOnTime(0.6f))
+        assertTrue(tap.isComboTapOnTime(0.8f))
+        assertFalse(tap.isComboTapOnTime(0.85f))
+        assertEquals(5, tap.comboTapBonusDamage(33)) // 33 × 0,15 = 4,95
+        assertEquals(1, tap.comboTapBonusDamage(2))
+    }
+
+    @Test
+    fun `niveis do computador ficam mais precisos do facil ao dificil`() {
+        val levels = com.example.model.AiDifficulty.entries
+        assertEquals(listOf("Fácil", "Médio", "Difícil"), levels.map { it.label })
+        assertTrue(levels.zipWithNext().all { (a, b) -> a.aimJitter > b.aimJitter && a.solverTries < b.solverTries })
+        assertFalse(levels.first().readsWind)
+        assertTrue(levels.last().aimsHead)
+    }
+
+    @Test
     fun `dano secundario e uma fracao do golpe`() {
         assertEquals(13, rules.secondaryDamage(33)) // 33 × 0,38 = 12,5
         assertEquals(0, rules.secondaryDamage(0))

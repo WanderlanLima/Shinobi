@@ -42,6 +42,7 @@ class ShinobiBattleEngine(
     teams: Pair<List<LoadedNinjaRuntime>, List<LoadedNinjaRuntime>>,
     private val mode: GameMode,
     private val onUiUpdate: (BattleUiSnapshot) -> Unit,
+    private val aiDifficulty: AiDifficulty = AiDifficulty.NORMAL,
 ) {
     companion object {
         const val WORLD_W = BattleGeometry.WORLD_W
@@ -60,6 +61,8 @@ class ShinobiBattleEngine(
         private const val LINE_FX_SPACING = 60f
         /** Altura (acima/abaixo dos pés) em que o chão em chamas alcança alguém. */
         private const val FIRE_ZONE_HEIGHT = 70f
+        private const val COMBO_TAP_TARGET_R = 30f
+        private const val COMBO_TAP_START_EXTRA = 110f
         const val MAX_ROUNDS_TEAM = 90
         const val MAX_TEAM_CHAIN = 9
         const val SPAWN_MARGIN = BattleGeometry.SPAWN_MARGIN
@@ -284,6 +287,80 @@ class ShinobiBattleEngine(
         ElementEffects.advantage(att.runtime.entry.combat.nature, def.runtime.entry.combat.nature, elementRules)
 
     private val solidCheck: (Float, Float) -> Boolean = { x, y -> isSolid(x, y) }
+
+    /** Toque no momento certo durante o golpe (só para quem joga, não para o computador). */
+    private data class ComboTap(
+        val attackerIdx: Int,
+        val targetIdx: Int,
+        val strikeDamage: Int,
+        var t: Float = 0f,
+        var resolved: Boolean = false,
+    )
+    private var comboTap: ComboTap? = null
+
+    private fun isHumanControlled(f: FighterEntity): Boolean = mode != GameMode.IA || f.team == 0
+
+    private fun openComboTap(att: FighterEntity, tg: FighterEntity, strikeDamage: Int) {
+        if (!isHumanControlled(att) || tg.hp <= 0f || strikeDamage <= 0) return
+        comboTap = ComboTap(att.index, tg.index, strikeDamage)
+    }
+
+    /** O jogador tocou na tela durante o golpe. */
+    fun comboTap() {
+        val c = comboTap ?: return
+        if (c.resolved) return
+        c.resolved = true
+        val att = fighters[c.attackerIdx]
+        val tg = fighters[c.targetIdx]
+        val label = tg.y - tg.runtime.bodyHeight - 40f
+        if (combatRules.isComboTapOnTime(c.t) && tg.hp > 0f) {
+            val bonus = combatRules.comboTapBonusDamage(c.strikeDamage)
+            tg.hp = max(0f, tg.hp - bonus)
+            tg.hitFlash = 0.18f
+            att.totalDamage += bonus
+            dmgNumbers.add(
+                DamageNumber(tg.x, tg.y - tg.runtime.bodyHeight - 20f, "+$bonus", 1.3f, true, false, Color.parseColor("#86EFAC"))
+            )
+            pushCallout("PERFEITO! +${(BalanceStore.current.rules.comboTapBonus * 100).roundToInt()}%", tg.x, label, Color.parseColor("#86EFAC"))
+            spawnImpactSparks(tg.x, tg.y - tg.runtime.bodyHeight * 0.55f, true, att.runtime.entry.combat.nature)
+            audioEngine.playSynth(SynthKind.HIT)
+        } else {
+            pushCallout("Fora do tempo", tg.x, label, Color.parseColor("#94A3B8"))
+        }
+        emitUi(true)
+    }
+
+    private fun updateComboTap(dt: Float) {
+        val c = comboTap ?: return
+        c.t += dt
+        if (c.t > BalanceStore.current.rules.comboTapDuration + 0.12f) {
+            comboTap = null
+            emitUi(true)
+        }
+    }
+
+    /** Anel que fecha sobre o alvo; fica verde quando o toque vale. */
+    private fun drawComboTap(canvas: Canvas) {
+        val c = comboTap ?: return
+        if (c.resolved) return
+        val dur = BalanceStore.current.rules.comboTapDuration
+        if (c.t > dur) return
+        val tg = fighters[c.targetIdx]
+        val cx = tg.x
+        val cy = tg.y - tg.runtime.bodyHeight * 0.55f
+        val onTime = combatRules.isComboTapOnTime(c.t)
+        strokePaint.shader = null
+        strokePaint.strokeWidth = 3f
+        strokePaint.color = Color.WHITE
+        strokePaint.alpha = 170
+        canvas.drawCircle(cx, cy, COMBO_TAP_TARGET_R, strokePaint)
+        val r = COMBO_TAP_TARGET_R + (1f - c.t / dur) * COMBO_TAP_START_EXTRA
+        strokePaint.strokeWidth = 6f
+        strokePaint.color = Color.parseColor(if (onTime) "#4ADE80" else "#FBBF24")
+        strokePaint.alpha = 235
+        canvas.drawCircle(cx, cy, r, strokePaint)
+        strokePaint.alpha = 255
+    }
 
     private val statusRules = BalanceStore.current.rules.statuses
     private val passiveRules = BalanceStore.current.rules.passives
@@ -1303,7 +1380,7 @@ class ShinobiBattleEngine(
             ai.runtime.entry.combat.hasDistinctSkill &&
                 ai.chakra >= ai.runtime.entry.combat.skill.chakraCost &&
                 !techniquesBlocked(ai) &&
-                Random.nextFloat() < 0.45f -> ActionChoice.SKILL
+                Random.nextFloat() < aiDifficulty.skillChance -> ActionChoice.SKILL
             else -> ActionChoice.ATTACK
         }
         val origin = getLaunchOrigin(ai)
@@ -1312,11 +1389,14 @@ class ShinobiBattleEngine(
             val reachable = shot.third < max(26f, target.runtime.bodyWidth * 0.5f)
             val wounded = 1f - target.hp / target.maxHp
             val alreadyAirborne = if (target.air) 0.15f else 0f
-            val score = (if (reachable) 10f else -shot.third / 100f) + wounded * 2f + alreadyAirborne + Random.nextFloat() * 0.5f
+            // Difícil: prefere alvos em que o tiro que atravessa ou de área pega mais inimigos.
+            val extraTargets = if (aiDifficulty.usesShapes) extraTargetsFor(ai, target) else 0
+            val score = (if (reachable) 10f else -shot.third / 100f) + wounded * 2f + alreadyAirborne +
+                extraTargets * 1.5f + Random.nextFloat() * 0.5f
             shot to score
         }.maxByOrNull { it.second }?.first ?: Triple((-PI * 0.72).toFloat(), 0.7f, 1e9f)
 
-        val jitter = (Random.nextFloat() - 0.5f) * 0.09f
+        val jitter = (Random.nextFloat() - 0.5f) * aiDifficulty.aimJitter
         aiPlan = AiPlan(
             angle = best.first + jitter,
             power = (best.second * (1f + jitter * 0.65f)).coerceIn(0.2f, 1f),
@@ -1324,15 +1404,37 @@ class ShinobiBattleEngine(
         )
     }
 
+    /** Quantos outros inimigos o golpe armado pegaria acertando [target] (atravessa/área). */
+    private fun extraTargetsFor(ai: FighterEntity, target: FighterEntity): Int {
+        val combat = ai.runtime.entry.combat
+        val shape = when (ai.armedAction) {
+            ActionChoice.ULTIMATE -> combat.ultimate.shape
+            ActionChoice.SKILL -> combat.skill.shape
+            ActionChoice.ATTACK -> combat.attack.shape
+        }
+        val hitY = target.y - target.runtime.bodyHeight * 0.5f
+        val dir = if (target.x >= ai.x) 1 else -1
+        return livingEnemies(ai).count { other ->
+            other !== target && when (shape) {
+                ShotShape.SINGLE -> false
+                ShotShape.AREA -> BattleGeometry.inArea(target.x, hitY, bodyOf(other))
+                ShotShape.LINE -> BattleGeometry.inLine(target.x, hitY, dir, bodyOf(other))
+            }
+        }
+    }
+
     private fun solveAiShot(origin: Pair<Float, Float>, target: FighterEntity): Triple<Float, Float, Float> {
         val tx = target.x
-        val ty = target.y - target.runtime.bodyHeight * 0.5f
+        // Difícil mira na parte de cima do corpo (crítico); os outros, no meio.
+        val ty = target.y - target.runtime.bodyHeight * (if (aiDifficulty.aimsHead) 0.83f else 0.5f)
+        // Fácil não leva o vento em conta.
+        val aiWind = if (aiDifficulty.readsWind) wind else Wind.CALM
         var bestAngle = (-PI * 0.72).toFloat()
         var bestPower = 0.7f
         var bestDist = 1e9f
         // O computador mira com a física do próprio elemento (quique, vento, velocidade).
         val motion = motionOf(fighters[turnIndex])
-        for (i in 0 until 130) {
+        for (i in 0 until aiDifficulty.solverTries) {
             val right = tx > origin.first
             val angle = if (right) {
                 -(0.18f + Random.nextFloat() * 1.2f)
@@ -1344,7 +1446,7 @@ class ShinobiBattleEngine(
             val s = ProjectilePhysics.launch(origin.first, origin.second, angle, power, motion)
             var minDist = 1e9f
             for (step in 0 until AI_SIM_STEPS) {
-                val contact = ProjectilePhysics.advance(s, wind, motion, solidCheck)
+                val contact = ProjectilePhysics.advance(s, aiWind, motion, solidCheck)
                 minDist = min(minDist, hypot(s.x - tx, s.y - ty))
                 if (contact == ProjectilePhysics.Contact.LANDED || s.y > WORLD_H + 180f) break
             }
@@ -1812,6 +1914,7 @@ class ShinobiBattleEngine(
             // Perseguição não é mirada: sem crítico.
             val isCrit = false
             val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit, damageFactor(att, tg))
+            openComboTap(att, tg, totalDamage)
             val anim = playFighterRole(
                 att,
                 AnimRoleKey.CHASE,
@@ -1866,6 +1969,7 @@ class ShinobiBattleEngine(
         val totalDamage = combatRules.strikeDamage(
             combat.baseDmg, spec.damageMultiplier, isCrit, damageFactor(att, tg), critBonusOf(att),
         )
+        openComboTap(att, tg, totalDamage)
         val anim = playFighterRole(
             att,
             role,
@@ -2418,6 +2522,7 @@ class ShinobiBattleEngine(
         if (dash != null) updateDash(dt)
         updateFireZones(dt)
         updateLava(dt)
+        updateComboTap(dt)
 
         if ((phase == BattlePhase.AIM || phase == BattlePhase.AI) && active.hp <= 0f) {
             aim = null
@@ -2694,6 +2799,9 @@ class ShinobiBattleEngine(
 
         // 6b. Lava do final da partida (na frente dos ninjas: quem está nela aparece afundado)
         drawLava(canvas, nowMs)
+
+        // 6c. Toque no momento certo
+        drawComboTap(canvas)
 
         // 7. Aiming trajectory preview
         val curAim = aim
@@ -3333,6 +3441,7 @@ class ShinobiBattleEngine(
                 winnerTeam = winnerTeam,
                 moveRemainingRatio = max(0f, 1f - active.moveUsed / max(1f, moveCap)),
                 slingZoneOnRight = slingZoneOnRight(),
+                comboTapOpen = comboTap?.let { !it.resolved } == true,
             )
         )
     }

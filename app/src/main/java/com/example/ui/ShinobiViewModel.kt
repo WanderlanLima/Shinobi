@@ -34,11 +34,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MIN_LOADING_MS = 600L
+private const val KEY_AI_DIFFICULTY = "ai_difficulty"
 
 data class ShinobiAppUiState(
     val screen: GameScreen = GameScreen.MENU,
     val mode: GameMode = GameMode.IA,
     val teamSize: TeamSize = TeamSize.SOLO,
+    /** Nível do computador, guardado no aparelho. */
+    val aiDifficulty: AiDifficulty = AiDifficulty.NORMAL,
     val roster: List<NinjaRosterEntry> = emptyList(),
     val detectedRepoUrl: String? = null,
     val savedRepoUrl: String = "",
@@ -90,7 +93,14 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     private val activeRuntimes = mutableListOf<LoadedNinjaRuntime>()
     private val uiBitmapCache = object : LruCache<String, UiBitmapPage>(48) {}
 
+    private val settingsPrefs =
+        getApplication<Application>().getSharedPreferences("shinobi_settings", Context.MODE_PRIVATE)
+
     init {
+        val savedLevel = settingsPrefs.getString(KEY_AI_DIFFICULTY, null)
+        AiDifficulty.entries.firstOrNull { it.name == savedLevel }?.let { level ->
+            _uiState.update { it.copy(aiDifficulty = level) }
+        }
         applyOneTimeNinjaReset()
         refreshRoster()
         startNinjaSync()
@@ -265,6 +275,11 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
 
     private fun applyBalance(roster: List<NinjaRosterEntry>, table: BalanceTable): List<NinjaRosterEntry> =
         roster.map { it.copy(combat = BalanceApplier.apply(it.combat, it.id, table)) }
+
+    fun setAiDifficulty(level: AiDifficulty) {
+        settingsPrefs.edit().putString(KEY_AI_DIFFICULTY, level.name).apply()
+        _uiState.update { it.copy(aiDifficulty = level) }
+    }
 
     fun setTeamSize(size: TeamSize) {
         _uiState.update { it.copy(teamSize = size) }

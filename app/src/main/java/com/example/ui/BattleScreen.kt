@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.geometry.Offset as ComposeOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -108,6 +110,7 @@ fun BattleScreen(
             teams = teams,
             mode = mode,
             onUiUpdate = { snap -> uiSnapshot = snap },
+            aiDifficulty = appState.aiDifficulty,
         )
     }
 
@@ -281,6 +284,28 @@ fun BattleScreen(
                             maxLines = 1,
                         )
                         WindKunaiIndicator(strength = ui.windStrength, angleDeg = ui.windAngleDeg)
+                    }
+                }
+
+                // Toque no momento certo: durante o golpe, qualquer toque na tela conta.
+                if (ui?.comboTapOpen == true) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("combo_tap_area")
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { engine.comboTap() },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Text(
+                            text = "Toque quando o anel ficar verde!",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF86EFAC),
+                            modifier = Modifier.padding(bottom = 96.dp),
+                        )
                     }
                 }
 

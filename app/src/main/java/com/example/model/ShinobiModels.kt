@@ -499,6 +499,27 @@ class LoadedNinjaRuntime(
     fun dispose() = onDispose()
 }
 
+/**
+ * Nível do computador (etapa 7).
+ * - Fácil: não leva o vento em conta, erra bastante e usa pouco as técnicas.
+ * - Médio: o comportamento de antes.
+ * - Difícil: lê o vento, quase não erra, mira na parte de cima do corpo (crítico) e escolhe
+ *   alvos que deixam o tiro que atravessa ou de área pegar mais inimigos.
+ */
+enum class AiDifficulty(
+    val label: String,
+    val aimJitter: Float,
+    val solverTries: Int,
+    val readsWind: Boolean,
+    val aimsHead: Boolean,
+    val skillChance: Float,
+    val usesShapes: Boolean,
+) {
+    EASY("Fácil", 0.22f, 60, false, false, 0.25f, false),
+    NORMAL("Médio", 0.09f, 130, true, false, 0.45f, false),
+    HARD("Difícil", 0.035f, 240, true, true, 0.7f, true),
+}
+
 enum class GameMode {
     IA,
     LOCAL,
@@ -602,6 +623,8 @@ data class BattleUiSnapshot(
     val moveRemainingRatio: Float,
     /** Zona do estilingue na metade direita da tela (alvo à esquerda do atirador). */
     val slingZoneOnRight: Boolean = false,
+    /** Toque no momento certo aberto: a tela inteira aceita o toque. */
+    val comboTapOpen: Boolean = false,
 )
 
 data class ImportReportItem(

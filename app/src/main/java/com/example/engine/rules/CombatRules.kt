@@ -64,6 +64,15 @@ class CombatRules(val rules: BalanceRules) {
 
     val lavaDamagePerTurn: Int get() = rules.lavaDamage
 
+    /** O toque aconteceu [elapsed] segundos depois de o anel começar a fechar: vale? */
+    fun isComboTapOnTime(elapsed: Float): Boolean {
+        val end = rules.comboTapDuration
+        return elapsed <= end && elapsed >= end * (1f - rules.comboTapWindow)
+    }
+
+    /** Dano extra do toque no momento certo. */
+    fun comboTapBonusDamage(strikeDamage: Int): Int = max(1, (strikeDamage * rules.comboTapBonus).roundToInt())
+
     val burnDamagePerTurn: Int get() = rules.burnDamage
     val poisonDamagePerTurn: Int get() = rules.poisonDamage
 

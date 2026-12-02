@@ -31,6 +31,12 @@ data class BalanceRules(
     val lavaDamage: Int = 25,
     val statuses: StatusRules = StatusRules(),
     val passives: PassiveRules = PassiveRules(),
+    /** Toque no momento certo: dano extra (0,15 = +15% do golpe). */
+    val comboTapBonus: Float = 0.15f,
+    /** Toque no momento certo: tempo do anel fechando, em segundos. */
+    val comboTapDuration: Float = 0.8f,
+    /** Toque no momento certo: parte final do tempo em que o toque vale (0,3 = últimos 30%). */
+    val comboTapWindow: Float = 0.3f,
 )
 
 data class NinjaBalance(
@@ -132,6 +138,9 @@ object BalanceTableParser {
             lavaStartRound = i("lavaRodadaInicio", defaults.lavaStartRound, 1..200),
             lavaRisePerTurn = f("lavaSubidaPorTurno", defaults.lavaRisePerTurn, 0f..200f),
             lavaDamage = i("lavaDano", defaults.lavaDamage, 0..200),
+            comboTapBonus = f("toqueBonus", defaults.comboTapBonus, 0f..1f),
+            comboTapDuration = f("toqueDuracao", defaults.comboTapDuration, 0.3f..3f),
+            comboTapWindow = f("toqueJanela", defaults.comboTapWindow, 0.05f..1f),
             statuses = parseStatusRules(root["efeitos"], problems),
             passives = parsePassiveRules(root["passivas"], problems),
         )

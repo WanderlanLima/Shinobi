@@ -15,7 +15,10 @@
     "danoVeneno": 4,
     "lavaRodadaInicio": 15,
     "lavaSubidaPorTurno": 30,
-    "lavaDano": 25
+    "lavaDano": 25,
+    "toqueBonus": 0.15,
+    "toqueDuracao": 0.8,
+    "toqueJanela": 0.3
   },
   "elementos": {
     "vantagem": 0.1,
