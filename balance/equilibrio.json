@@ -45,7 +45,7 @@
   "passivas": {
     "olhoCerteiroCriticoExtra": 0.2,
     "passosRapidosMovimentoExtra": 0.3,
-    "focoChakraAoErrar": 10,
+    "focoChakraAoErrar": 5,
     "barreiraEscudo": 15
   },
   "ninjas": {

@@ -65,7 +65,7 @@ data class PassiveRules(
     /** Passos Rápidos: movimento extra (0,3 = +30%). */
     val swiftMoveBonus: Float = 0.3f,
     /** Foco de Chakra: chakra a mais quando erra. */
-    val chakraFocusOnMiss: Float = 10f,
+    val chakraFocusOnMiss: Float = 5f,
     /** Barreira: escudo no começo da partida. */
     val barrierShield: Int = 15,
 )
