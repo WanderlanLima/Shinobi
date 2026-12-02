@@ -852,13 +852,8 @@ private fun ChaseCards(ninja: NinjaRosterEntry, viewModel: ShinobiViewModel) {
 private fun PassiveCards(ninja: NinjaRosterEntry, viewModel: ShinobiViewModel) {
     val kit = ninja.combat
     Text(
-        text = if (com.example.BuildConfig.IS_DEV) {
-            "Texto da ficha original. Build DEV: as passivas da fase 1 são aplicadas no combate " +
-                "(veja o rodapé de cada uma). As demais ainda não têm efeito."
-        } else {
-            "Texto da ficha original. A batalha ainda não aplica os efeitos passivos; " +
-                "só as perseguições listadas em Combos."
-        },
+        text = "Texto da ficha original. A batalha ainda não aplica os efeitos passivos; " +
+            "só as perseguições listadas em Combos.",
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
         color = ShinobiTextMuted,
     )
@@ -870,7 +865,7 @@ private fun PassiveCards(ninja: NinjaRosterEntry, viewModel: ShinobiViewModel) {
             trailing = null,
             title = passive.name,
             body = passive.desc.orEmpty(),
-            footer = passive.devNote,
+            footer = null,
         )
     }
 }

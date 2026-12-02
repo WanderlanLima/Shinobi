@@ -47,11 +47,6 @@ jobs:
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      # Testes das regras de passivas. Filtro explícito: os demais testes do projeto não
-      # são executados aqui. Falha bloqueia a publicação da pré-release.
-      - name: Testes das regras de passivas
-        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.PassiveRulesTest' --no-daemon
-
       - name: Compilar APK de desenvolvimento
         env:
           BUILD_SHA: ${{ github.sha }}
