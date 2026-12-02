@@ -52,10 +52,10 @@ class ShinobiBattleEngine(
         /** O computador prevê até 6 s de voo; cada ponto da mira mostra 0,05 s. */
         private val AI_SIM_STEPS = ProjectilePhysics.stepsFor(6f)
         private val PREVIEW_STEPS_PER_DOT = ProjectilePhysics.stepsFor(0.05f)
-        /** Raio da explosão dos golpes de área (do centro do corpo de quem é pego). */
-        const val AREA_RADIUS = 130f
-        /** O tiro que atravessa segue por até 3 s depois do primeiro alvo. */
-        private val LINE_TRACE_STEPS = ProjectilePhysics.stepsFor(3f)
+        /** Tiro de área que cai no chão: explosão maior que a normal (o golpe não foi usado). */
+        const val AREA_MISS_RADIUS = 130f
+        private const val AREA_FX_SEC = 0.45f
+        private const val LINE_FX_SPACING = 60f
         const val MAX_ROUNDS_TEAM = 90
         const val MAX_TEAM_CHAIN = 9
         const val SPAWN_MARGIN = 110f
@@ -360,15 +360,8 @@ class ShinobiBattleEngine(
         }
     }
 
-    private fun rollSpawnPositions(count: Int): List<Float> {
-        if (count <= 2) return listOf(320f, (WORLD_W - 320).toFloat())
-        val laneW = (WORLD_W - SPAWN_MARGIN * 2f) / count
-        val xs = (0 until count).map { i ->
-            (SPAWN_MARGIN + laneW * (i + 0.5f) + (Random.nextFloat() - 0.5f) * laneW * 0.5f)
-        }.toMutableList()
-        xs.shuffle()
-        return xs
-    }
+    private fun rollSpawnPositions(count: Int): List<Float> =
+        BattleGeometry.spawnPositions(count, WORLD_W.toFloat(), SPAWN_MARGIN)
 
     private fun livingEnemies(f: FighterEntity): List<FighterEntity> = fighters.filter { it.team != f.team && it.hp > 0f }
     private fun nearestEnemy(f: FighterEntity): FighterEntity? = livingEnemies(f).minByOrNull { abs(it.x - f.x) }
@@ -1326,9 +1319,12 @@ class ShinobiBattleEngine(
             y > o.y - o.runtime.bodyHeight &&
             y < o.y + 4f
 
+    private fun bodyOf(f: FighterEntity) = BattleGeometry.Body(f.x, f.y, f.runtime.bodyHeight)
+
     /**
-     * Inimigos que o golpe pega além do alvo principal: os que estão no resto do caminho do
-     * tiro (atravessa) ou perto do ponto de impacto (área).
+     * Inimigos que o golpe pega além do alvo principal: os que estão na linha reta que segue
+     * do impacto, no sentido do tiro (atravessa), ou num raio em volta do impacto (área).
+     * Também desenha o alcance, para o jogador ver até onde o golpe chegou.
      */
     private fun secondaryTargets(
         att: FighterEntity,
@@ -1339,23 +1335,29 @@ class ShinobiBattleEngine(
         flight: ProjectilePhysics.State?,
     ): List<FighterEntity> {
         val candidates = livingEnemies(att).filter { it !== primary }
+        val color = CombatParser.NATURE_COLORS_INT[att.runtime.entry.combat.nature] ?: Color.WHITE
         return when (shape) {
             ShotShape.SINGLE -> emptyList()
-            ShotShape.AREA -> candidates.filter { f ->
-                hypot(x - f.x, y - (f.y - f.runtime.bodyHeight * 0.5f)) < AREA_RADIUS
+            ShotShape.AREA -> {
+                // anel que cresce até o raio da área
+                particles.add(
+                    SimpleParticle("ring", x, y, 0f, 0f, 0f, AREA_FX_SEC, AREA_FX_SEC, 12f,
+                        BattleGeometry.AREA_RADIUS / AREA_FX_SEC, 5f, color)
+                )
+                shake = max(shake, 0.3f)
+                candidates.filter { BattleGeometry.inArea(x, y, bodyOf(it)) }
             }
             ShotShape.LINE -> {
-                val s = flight ?: return emptyList()
-                val trace = ProjectilePhysics.State(s.x, s.y, s.vx, s.vy)
-                val pierced = LinkedHashSet<FighterEntity>()
-                repeat(LINE_TRACE_STEPS) {
-                    ProjectilePhysics.step(trace, wind)
-                    if (isSolid(trace.x, trace.y) || trace.y > WORLD_H + 200f ||
-                        trace.x < -160f || trace.x > WORLD_W + 160f
-                    ) return pierced.toList()
-                    candidates.firstOrNull { isBodyHit(it, trace.x, trace.y) }?.let { pierced.add(it) }
+                val vx = flight?.vx ?: 0f
+                val dir = if (abs(vx) > 1f) (if (vx > 0f) 1 else -1) else att.dir
+                // rajada em linha reta até o fim do alcance
+                var d = 0f
+                while (d <= BattleGeometry.LINE_RANGE) {
+                    spawnImpactSparks(x + d * dir, y, false, att.runtime.entry.combat.nature)
+                    d += LINE_FX_SPACING
                 }
-                pierced.toList()
+                spawnBeams(x, y, dir)
+                candidates.filter { BattleGeometry.inLine(x, y, dir, bodyOf(it)) }
             }
         }
     }
@@ -1389,7 +1391,7 @@ class ShinobiBattleEngine(
             // Errar não usa a técnica: vale o formato do ataque normal (área explode maior).
             val areaShot = att.runtime.entry.combat.attack.shape == ShotShape.AREA
             val craterR = if (areaShot) 48f else 34f
-            val splashRadius = if (areaShot) AREA_RADIUS else craterR + 34f
+            val splashRadius = if (areaShot) AREA_MISS_RADIUS else craterR + 34f
             carveCrater(x, y, craterR)
             spawnTerrainBurst(x, y, false, nature)
             shake = max(shake, 0.14f)
