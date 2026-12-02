@@ -56,19 +56,35 @@ class PassiveRulesTest {
 
     @Test
     fun rotuloDevMostraAtaqueJaReduzido() {
-        val nota = PassiveRules.devNoteFor(passiva(true, "attack_rate_up" to 0.05))
-        assertEquals("Bônus (DEV): ATQ +2.5%", nota)
+        val p = passiva(true, "attack_rate_up" to 0.05)
+        val nota = PassiveRules.devNoteFor(p, listOf(p))
+        assertEquals("Bônus (DEV): ATQ +2.5% aplicado", nota)
     }
 
     @Test
     fun rotuloDevMostraHpSemReducao() {
-        val nota = PassiveRules.devNoteFor(passiva(true, "hp_rate_up" to 0.07))
-        assertEquals("Bônus (DEV): HP +7%", nota)
+        val p = passiva(true, "hp_rate_up" to 0.07)
+        val nota = PassiveRules.devNoteFor(p, listOf(p))
+        assertEquals("Bônus (DEV): HP +7% aplicado", nota)
+    }
+
+    @Test
+    fun rotuloDevIndicaPassivaNaoAplicadaQuandoHaMaiorNoNinja() {
+        // Duas passivas de ATQ: só a de 0.08 (ATQ +4% após a metade) conta.
+        val maior = passiva(true, "attack_rate_up" to 0.08)
+        val menor = passiva(true, "attack_rate_up" to 0.05)
+        val todas = listOf(maior, menor)
+        assertEquals("Bônus (DEV): ATQ +4% aplicado", PassiveRules.devNoteFor(maior, todas))
+        assertEquals(
+            "Bônus (DEV): ATQ +2.5% não aplicado (maior do ninja: +4%)",
+            PassiveRules.devNoteFor(menor, todas),
+        )
     }
 
     @Test
     fun rotuloDevSemNotaParaPassivaIncompleta() {
-        assertEquals(null, PassiveRules.devNoteFor(passiva(false, "attack_rate_up" to 0.05)))
+        val p = passiva(false, "attack_rate_up" to 0.05)
+        assertEquals(null, PassiveRules.devNoteFor(p, listOf(p)))
     }
 
     @Test

@@ -564,7 +564,7 @@ object CombatParser {
                     name = it.name,
                     desc = it.descShort ?: it.descPlain,
                     iconFile = it.iconFile,
-                    devNote = if (BuildConfig.IS_DEV) PassiveRules.devNoteFor(it) else null,
+                    devNote = if (BuildConfig.IS_DEV) PassiveRules.devNoteFor(it, passives) else null,
                 )
             },
         )

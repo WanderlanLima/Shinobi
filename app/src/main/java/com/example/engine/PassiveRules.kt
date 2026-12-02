@@ -31,19 +31,29 @@ object PassiveRules {
     const val ATTACK_SCALE = 0.5
 
     /**
-     * Texto de marcação para a build de desenvolvimento, ex.: "Bônus (DEV): ATQ +4%".
-     * Mostra o valor já reduzido. Devolve null quando a passiva não entra na fase 1.
+     * Texto de marcação para a build de desenvolvimento, ex.: "Bônus (DEV): ATQ +4% aplicado".
+     * Compara a passiva com o bônus realmente aplicado ao ninja (maior por atributo, já reduzido).
+     * Se esta passiva tem valor menor que o maior do ninja, indica "não aplicado".
+     * Devolve null quando a passiva não entra na fase 1.
+     *
+     * @param todas todas as passivas do ninja (usadas para descobrir o bônus aplicado)
      */
-    fun devNoteFor(passive: RawSkillEntry): String? {
+    fun devNoteFor(passive: RawSkillEntry, todas: List<RawSkillEntry>): String? {
         if (!passive.modifiersComplete || passive.modifiers.isEmpty()) return null
+        val aplicado = bonusesFor(todas, enabled = true)
         val partes = passive.modifiers.mapNotNull { mod ->
-            val (rotulo, valor) = when (mod.attr) {
-                "attack_rate_up" -> "ATQ" to mod.valor * ATTACK_SCALE
-                "hp_rate_up" -> "HP" to mod.valor
-                "crit_up" -> "Crítico" to mod.valor
+            val (rotulo, valor, maior) = when (mod.attr) {
+                "attack_rate_up" -> Triple("ATQ", mod.valor * ATTACK_SCALE, aplicado.attackRate)
+                "hp_rate_up" -> Triple("HP", mod.valor, aplicado.hpRate)
+                "crit_up" -> Triple("Crítico", mod.valor, aplicado.critAdd)
                 else -> return@mapNotNull null
             }
-            "$rotulo +${formatarPercentual(valor)}%"
+            val texto = "$rotulo +${formatarPercentual(valor)}%"
+            if (valor + 1e-9 >= maior) {
+                "$texto aplicado"
+            } else {
+                "$texto não aplicado (maior do ninja: +${formatarPercentual(maior)}%)"
+            }
         }
         if (partes.isEmpty()) return null
         return "Bônus (DEV): " + partes.joinToString(", ")
