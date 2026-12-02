@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # Mudança só na tabela de equilíbrio não gera APK nem pede atualização aos jogadores:
+    # o app baixa a tabela sozinho.
+    paths-ignore:
+      - 'balance/**'
   pull_request:
   workflow_dispatch:
 

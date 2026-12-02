@@ -311,7 +311,10 @@ object CombatParser {
         ).toInt()
         val maxHp = overrideMaxHp ?: computedMaxHp
         val baseDmg = overrideBaseDmg ?: computedBaseDmg
-        val critChance = minOf(0.35f, maxOf(0.08f, ((bs?.crit ?: 100.0) / 1000.0).toFloat()))
+        // Os pacotes trazem o crítico como fração (0.08 = 8%); formatos antigos usavam milésimos
+        // (100 = 10%). Antes, a fração era dividida por mil e todo ninja caía no piso de 8%.
+        val rawCrit = bs?.crit ?: 0.1
+        val critChance = (if (rawCrit > 1.0) rawCrit / 1000.0 else rawCrit).toFloat().coerceIn(0f, 0.35f)
 
         val rawAttack = pickSkillEntry(skillsMap, listOf("attack", "atk", "ataque normal"))
         val rawSkill = pickSkillEntry(skillsMap, listOf("skill", "habilidade", "skill1"))

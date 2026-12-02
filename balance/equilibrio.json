@@ -1,0 +1,110 @@
+{
+  "versaoFormato": 1,
+  "observacao": "Tabela de equilíbrio do Shinobi. O app DEV lê a branch dev; o app principal lê a main. Ninja sem linha aqui usa o cálculo automático do jogo.",
+  "regras": {
+    "chakraPorTurno": 15,
+    "chakraAoAcertar": 20,
+    "chakraAoErrar": 10,
+    "custoHabilidade": 40,
+    "multHabilidade": 1.38,
+    "multOgi": 2.05,
+    "multCritico": 1.3,
+    "fatorExplosao": 0.38,
+    "fatorPerseguicao": 0.55,
+    "danoChamas": 5,
+    "danoVeneno": 4
+  },
+  "ninjas": {
+    "vdfno_100681": {
+      "nome": "Hagoromo Otsutsuki [Jovem]",
+      "elemento": "relampago",
+      "vida": 98,
+      "dano": 24,
+      "critico": 0.05
+    },
+    "vdfno_100384": {
+      "nome": "Kabuto [Modo Sennin]",
+      "elemento": "agua",
+      "vida": 95,
+      "dano": 24,
+      "critico": 0.08
+    },
+    "vdfno_100364": {
+      "nome": "Kakashi [Anbu]",
+      "elemento": "relampago",
+      "vida": 98,
+      "dano": 24,
+      "critico": 0.05
+    },
+    "vdfno_100553": {
+      "nome": "Killer B [Status Bijuu]",
+      "elemento": "relampago",
+      "vida": 116,
+      "dano": 23,
+      "critico": 0.0
+    },
+    "vdfno_100460": {
+      "nome": "Minato Namikaze [Natal]",
+      "elemento": "vento",
+      "vida": 96,
+      "dano": 24,
+      "critico": 0.08
+    },
+    "jifengmingren": {
+      "nome": "Naruto",
+      "elemento": "vento",
+      "vida": 90,
+      "dano": 21,
+      "critico": 0.05
+    },
+    "vdfno_100515": {
+      "nome": "Obito Uchiha [Conexão da Dez Caudas]",
+      "elemento": "fogo",
+      "vida": 118,
+      "dano": 24,
+      "critico": 0.0
+    },
+    "peien": {
+      "nome": "Pain: Deva",
+      "elemento": "relampago",
+      "vida": 93,
+      "dano": 24,
+      "critico": 0.1
+    },
+    "vdfno_100501": {
+      "nome": "Sai [Traje de Banho]",
+      "elemento": "agua",
+      "vida": 94,
+      "dano": 23,
+      "critico": 0.05
+    },
+    "Sasuke": {
+      "nome": "Sasuke",
+      "elemento": "relampago",
+      "vida": 90,
+      "dano": 21,
+      "critico": 0.08
+    },
+    "vdfno_100676": {
+      "nome": "Sasuke Uchiha [Oriental]",
+      "elemento": "relampago",
+      "vida": 111,
+      "dano": 22,
+      "critico": 0.0
+    },
+    "vdfno_100341": {
+      "nome": "Shino",
+      "elemento": "terra",
+      "vida": 102,
+      "dano": 28,
+      "critico": 0.08
+    },
+    "vdfno_100356": {
+      "nome": "Temari [Traje de Banho]",
+      "elemento": "vento",
+      "vida": 110,
+      "dano": 22,
+      "critico": 0.0
+    }
+  }
+}

@@ -1,0 +1,168 @@
+package com.example.engine.rules
+
+import com.squareup.moshi.Moshi
+
+/**
+ * Tabela de equilíbrio do jogo (arquivo `balance/equilibrio.json` do repositório).
+ *
+ * O app DEV lê a versão da branch `dev` e o app principal, a da `main`. Ela tem regras
+ * gerais (chakra, multiplicadores, dano dos efeitos) e uma linha por ninja. Um ninja sem
+ * linha continua com o cálculo automático do jogo. Este arquivo não depende do Android,
+ * para ser testado direto no computador e no GitHub.
+ */
+data class BalanceRules(
+    val chakraPerTurn: Float = 15f,
+    val chakraOnHit: Float = 20f,
+    val chakraOnMiss: Float = 10f,
+    val skillCost: Int = 40,
+    val skillMultiplier: Float = 1.38f,
+    val ultimateMultiplier: Float = 2.05f,
+    val critMultiplier: Float = 1.3f,
+    val splashFactor: Float = 0.38f,
+    val chaseFactor: Float = 0.55f,
+    val burnDamage: Int = 5,
+    val poisonDamage: Int = 4,
+)
+
+data class NinjaBalance(
+    val id: String,
+    val name: String? = null,
+    /** "fogo", "agua", "terra", "vento" ou "relampago". */
+    val nature: String? = null,
+    val maxHp: Int? = null,
+    val baseDmg: Int? = null,
+    /** Chance de crítico de 0 a 1 (0,08 = 8%). */
+    val critChance: Float? = null,
+)
+
+data class BalanceTable(
+    val rules: BalanceRules = BalanceRules(),
+    val ninjas: Map<String, NinjaBalance> = emptyMap(),
+) {
+    companion object {
+        /** Usada até a primeira tabela válida chegar (ou sem internet na primeira abertura). */
+        val DEFAULT = BalanceTable()
+        const val FORMAT_VERSION = 1
+        val NATURES = setOf("fogo", "agua", "terra", "vento", "relampago")
+    }
+}
+
+/** A tabela não pôde ser usada. [problems] explica cada campo, em português. */
+class BalanceTableException(val problems: List<String>) :
+    Exception("Tabela de equilíbrio inválida: ${problems.joinToString("; ")}")
+
+/** Tabela em uso no app. Trocada só por uma tabela já validada. */
+object BalanceStore {
+    @Volatile
+    var current: BalanceTable = BalanceTable.DEFAULT
+}
+
+object BalanceTableParser {
+    private val adapter = Moshi.Builder().build().adapter(Any::class.java)
+
+    /** Limites aceitos. Fora deles, a tabela inteira é recusada e o app segue com a anterior. */
+    private val HP_RANGE = 50..300
+    private val DMG_RANGE = 5..80
+    private val CHAKRA_RANGE = 0f..100f
+    private val MULT_RANGE = 0.5f..5f
+    private val FACTOR_RANGE = 0f..2f
+    private val DOT_RANGE = 0..50
+
+    fun parse(json: String): BalanceTable {
+        val parsed: Any? = try {
+            adapter.fromJson(json)
+        } catch (e: Exception) {
+            throw BalanceTableException(listOf("o arquivo não é um JSON válido (${e.message})"))
+        }
+        val root = parsed as? Map<*, *>
+            ?: throw BalanceTableException(listOf("o arquivo precisa ser um objeto JSON"))
+
+        val problems = mutableListOf<String>()
+
+        val format = (root["versaoFormato"] as? Number)?.toInt()
+        if (format != BalanceTable.FORMAT_VERSION) {
+            problems.add("versaoFormato precisa ser ${BalanceTable.FORMAT_VERSION} (veio $format)")
+        }
+
+        val defaults = BalanceRules()
+        val r = root["regras"] as? Map<*, *> ?: emptyMap<String, Any?>()
+        fun num(key: String): Number? = r[key].let { v ->
+            when {
+                v == null -> null
+                v is Number -> v
+                else -> { problems.add("regras.$key precisa ser um número"); null }
+            }
+        }
+        fun f(key: String, def: Float, range: ClosedFloatingPointRange<Float>): Float {
+            val v = num(key)?.toFloat() ?: return def
+            if (v !in range) problems.add("regras.$key = $v está fora de ${range.start}..${range.endInclusive}")
+            return v
+        }
+        fun i(key: String, def: Int, range: IntRange): Int {
+            val v = num(key)?.toDouble() ?: return def
+            if (v % 1.0 != 0.0) problems.add("regras.$key precisa ser um número inteiro")
+            if (v.toInt() !in range) problems.add("regras.$key = ${v.toInt()} está fora de ${range.first}..${range.last}")
+            return v.toInt()
+        }
+        val rules = BalanceRules(
+            chakraPerTurn = f("chakraPorTurno", defaults.chakraPerTurn, CHAKRA_RANGE),
+            chakraOnHit = f("chakraAoAcertar", defaults.chakraOnHit, CHAKRA_RANGE),
+            chakraOnMiss = f("chakraAoErrar", defaults.chakraOnMiss, CHAKRA_RANGE),
+            skillCost = i("custoHabilidade", defaults.skillCost, 1..100),
+            skillMultiplier = f("multHabilidade", defaults.skillMultiplier, MULT_RANGE),
+            ultimateMultiplier = f("multOgi", defaults.ultimateMultiplier, MULT_RANGE),
+            critMultiplier = f("multCritico", defaults.critMultiplier, 1f..3f),
+            splashFactor = f("fatorExplosao", defaults.splashFactor, FACTOR_RANGE),
+            chaseFactor = f("fatorPerseguicao", defaults.chaseFactor, FACTOR_RANGE),
+            burnDamage = i("danoChamas", defaults.burnDamage, DOT_RANGE),
+            poisonDamage = i("danoVeneno", defaults.poisonDamage, DOT_RANGE),
+        )
+
+        val ninjas = linkedMapOf<String, NinjaBalance>()
+        val rawNinjas = root["ninjas"]
+        if (rawNinjas != null && rawNinjas !is Map<*, *>) problems.add("ninjas precisa ser um objeto")
+        val ninjaRows: Map<*, *> = rawNinjas as? Map<*, *> ?: emptyMap<String, Any?>()
+        for ((key, value) in ninjaRows) {
+            val id = key.toString()
+            val row = value as? Map<*, *>
+            if (row == null) {
+                problems.add("ninjas.$id precisa ser um objeto")
+                continue
+            }
+            fun n(field: String): Number? = row[field].let { v ->
+                when {
+                    v == null -> null
+                    v is Number -> v
+                    else -> { problems.add("ninjas.$id.$field precisa ser um número"); null }
+                }
+            }
+            val hp = n("vida")?.toDouble()
+            val dmg = n("dano")?.toDouble()
+            val crit = n("critico")?.toFloat()
+            val nature = (row["elemento"] as? String)?.trim()?.lowercase()
+            if (hp != null && (hp % 1.0 != 0.0 || hp.toInt() !in HP_RANGE)) {
+                problems.add("ninjas.$id.vida = $hp precisa ser inteiro de ${HP_RANGE.first} a ${HP_RANGE.last}")
+            }
+            if (dmg != null && (dmg % 1.0 != 0.0 || dmg.toInt() !in DMG_RANGE)) {
+                problems.add("ninjas.$id.dano = $dmg precisa ser inteiro de ${DMG_RANGE.first} a ${DMG_RANGE.last}")
+            }
+            if (crit != null && crit !in 0f..0.5f) {
+                problems.add("ninjas.$id.critico = $crit precisa estar entre 0 e 0,5")
+            }
+            if (nature != null && nature !in BalanceTable.NATURES) {
+                problems.add("ninjas.$id.elemento = \"$nature\" precisa ser um de ${BalanceTable.NATURES.joinToString()}")
+            }
+            ninjas[id] = NinjaBalance(
+                id = id,
+                name = row["nome"] as? String,
+                nature = nature,
+                maxHp = hp?.toInt(),
+                baseDmg = dmg?.toInt(),
+                critChance = crit,
+            )
+        }
+
+        if (problems.isNotEmpty()) throw BalanceTableException(problems)
+        return BalanceTable(rules = rules, ninjas = ninjas)
+    }
+}

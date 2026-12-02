@@ -1,0 +1,34 @@
+name: Tabela de equilíbrio
+
+# Confere a tabela (balance/equilibrio.json) a cada mudança nela, sem gerar APK.
+# Roda os mesmos testes de regras que o app usa: se a tabela tiver erro, o teste falha
+# e o problema aparece aqui. O app também recusa uma tabela inválida e segue com a anterior.
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'balance/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Conferir a tabela e as regras de combate
+        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.*' --no-daemon

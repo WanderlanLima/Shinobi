@@ -10,6 +10,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.engine.NinjaLoader
+import com.example.engine.rules.BalanceApplier
+import com.example.engine.rules.BalanceStore
+import com.example.engine.rules.BalanceTable
+import com.example.sync.BalanceRepository
 import com.example.engine.ShinobiAudioEngine
 import com.example.importer.NinjaImporter
 import com.example.importer.NinjaStorage
@@ -64,6 +68,11 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     private val loader = NinjaLoader(application, storage, audioEngine)
     private val importer = NinjaImporter(application, storage, loader)
     private val sync = NinjaSync(application, importer)
+    private val balance = BalanceRepository(application)
+
+    /** Elenco como veio dos pacotes, antes da tabela de equilíbrio (para reaplicar uma tabela nova). */
+    private var baseRoster: List<NinjaRosterEntry> = emptyList()
+    private var balanceLoaded = false
 
     private val _uiState = MutableStateFlow(
         ShinobiAppUiState(
@@ -158,7 +167,10 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
         if (result.updated.isNotEmpty()) {
             uiBitmapCache.evictAll()
             val (nextRoster, detected) = loader.loadFullRoster(storage.getSavedRepoBaseUrl())
-            _uiState.update { it.copy(roster = nextRoster, detectedRepoUrl = detected) }
+            baseRoster = nextRoster
+            _uiState.update {
+                it.copy(roster = applyBalance(nextRoster, BalanceStore.current), detectedRepoUrl = detected)
+            }
         }
         val message = when {
             result.failed.isNotEmpty() -> "Falha em: " + result.failed.joinToString("; ")
@@ -228,17 +240,31 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshRoster(overrideRepoUrl: String? = null) {
         viewModelScope.launch {
+            // A tabela guardada no aparelho entra já; a da internet chega logo depois.
+            if (!balanceLoaded) {
+                balance.loadCached()
+                balanceLoaded = true
+            }
             val repoUrl = overrideRepoUrl ?: storage.getSavedRepoBaseUrl()
             val (nextRoster, detected) = loader.loadFullRoster(repoUrl)
+            baseRoster = nextRoster
             _uiState.update {
                 it.copy(
-                    roster = nextRoster,
+                    roster = applyBalance(nextRoster, BalanceStore.current),
                     detectedRepoUrl = detected,
                     savedRepoUrl = repoUrl,
                 )
             }
+            val before = BalanceStore.current
+            val latest = balance.refresh()
+            if (latest !== before) {
+                _uiState.update { it.copy(roster = applyBalance(baseRoster, latest)) }
+            }
         }
     }
+
+    private fun applyBalance(roster: List<NinjaRosterEntry>, table: BalanceTable): List<NinjaRosterEntry> =
+        roster.map { it.copy(combat = BalanceApplier.apply(it.combat, it.id, table)) }
 
     fun setTeamSize(size: TeamSize) {
         _uiState.update { it.copy(teamSize = size) }
@@ -276,7 +302,10 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                 (team0 + team1).forEach { unique[it.id] = it }
 
                 // ninjas que continuam no time já estão carregados: só descarta os que saíram
-                val keptById = activeRuntimes.filter { it.entry.id in unique }.associateBy { it.entry.id }
+                // (e com os mesmos valores de combate: se a tabela de equilíbrio mudou, recarrega)
+                val keptById = activeRuntimes
+                    .filter { unique[it.entry.id]?.combat == it.entry.combat }
+                    .associateBy { it.entry.id }
                 activeRuntimes.filterNot { keptById[it.entry.id] === it }.forEach { it.dispose() }
                 activeRuntimes.clear()
                 activeRuntimes.addAll(keptById.values)

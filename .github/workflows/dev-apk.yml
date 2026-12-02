@@ -7,6 +7,10 @@ name: Dev APK
 on:
   push:
     branches: [dev]
+    # Mudança só na tabela de equilíbrio não gera APK: o app baixa a tabela sozinho.
+    # Ela é conferida pelo workflow "Tabela de equilíbrio".
+    paths-ignore:
+      - 'balance/**'
   workflow_dispatch:
 
 permissions:
@@ -46,6 +50,10 @@ jobs:
               -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+
+      # Regras de combate e tabela de equilíbrio. Falha bloqueia a publicação da pré-release.
+      - name: Testes das regras de combate
+        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.*' --no-daemon
 
       - name: Compilar APK de desenvolvimento
         env:

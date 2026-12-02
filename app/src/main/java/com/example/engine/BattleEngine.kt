@@ -16,6 +16,8 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.engine.rules.BalanceStore
+import com.example.engine.rules.CombatRules
 import com.example.model.*
 import kotlin.math.PI
 import kotlin.math.abs
@@ -235,6 +237,9 @@ class ShinobiBattleEngine(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val displayTypeface: Typeface = ResourcesCompat.getFont(context, R.font.barlow_condensed) ?: Typeface.DEFAULT_BOLD
     private val sansTypeface: Typeface = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.DEFAULT
+
+    /** Regras de chakra e dano da tabela de equilíbrio em uso quando a batalha começou. */
+    private val combatRules = CombatRules(BalanceStore.current.rules)
 
     private val terrainBitmap: Bitmap = Bitmap.createBitmap(WORLD_W, WORLD_H, Bitmap.Config.ARGB_8888)
     private val terrainCanvas: Canvas = Canvas(terrainBitmap)
@@ -1147,7 +1152,7 @@ class ShinobiBattleEngine(
 
         if (active.burn > 0 && active.hp > 0f) {
             active.burn--
-            val dot = 5
+            val dot = combatRules.burnDamagePerTurn
             active.hp = max(0f, active.hp - dot)
             pushCallout("Chamas -$dot", active.x, active.y - active.runtime.bodyHeight, Color.parseColor("#FB923C"))
             dmgNumbers.add(
@@ -1156,7 +1161,7 @@ class ShinobiBattleEngine(
         }
         if (active.poison > 0 && active.hp > 0f) {
             active.poison--
-            val dot = 4
+            val dot = combatRules.poisonDamagePerTurn
             active.hp = max(0f, active.hp - dot)
             pushCallout("Veneno -$dot", active.x, active.y - active.runtime.bodyHeight - 18f, Color.parseColor("#A855F7"))
         }
@@ -1184,9 +1189,7 @@ class ShinobiBattleEngine(
             emitUi(true)
             return
         }
-        if (active.seal == 0) {
-            active.chakra = min(100f, active.chakra + 20f)
-        }
+        active.chakra = combatRules.chakraAtTurnStart(active.chakra, sealed = active.seal > 0)
         nearestEnemy(active)?.let { foe -> active.dir = if (foe.x >= active.x) 1 else -1 }
 
         if (isAiTurn()) {
@@ -1328,7 +1331,7 @@ class ShinobiBattleEngine(
                 if (teamSize > 1 && f.team == att.team && f !== att) continue
                 val dist = hypot(x - f.x, y - (f.y - f.runtime.bodyHeight * 0.5f))
                 if (dist < craterR + 34f) {
-                    val splashDmg = (att.runtime.entry.combat.baseDmg * 0.38f).roundToInt()
+                    val splashDmg = combatRules.splashDamage(att.runtime.entry.combat.baseDmg)
                     f.hp = max(0f, f.hp - splashDmg)
                     f.hitFlash = 0.15f
                     dmgNumbers.add(
@@ -1337,7 +1340,7 @@ class ShinobiBattleEngine(
                     playFighterRole(f, AnimRoleKey.HURT, loop = false, lockSec = 0.45f, actionEventOverride = AnimRoleKey.HURT)
                 }
             }
-            if (att.seal == 0) att.chakra = min(100f, att.chakra + 12f)
+            att.chakra = combatRules.chakraAfterMiss(att.chakra, sealed = att.seal > 0)
             pushCallout("Errou...", x, y - 16f, Color.parseColor("#CBD5E1"))
             phase = BattlePhase.AFTER
             afterTimer = 1.2f
@@ -1480,7 +1483,7 @@ class ShinobiBattleEngine(
         if (isChase && d.activeChaser != null) {
             val ch = d.activeChaser!!
             val isCrit = Random.nextFloat() < combat.critChance
-            val totalDamage = (combat.baseDmg * 0.55f * (if (isCrit) 1.3f else 1f)).roundToInt()
+            val totalDamage = combatRules.chaseDamage(combat.baseDmg, isCrit)
             val anim = playFighterRole(
                 att,
                 AnimRoleKey.CHASE,
@@ -1524,14 +1527,14 @@ class ShinobiBattleEngine(
                 att.armedAction = ActionChoice.ATTACK
             }
             ActionChoice.SKILL -> {
-                att.chakra = max(0f, att.chakra - spec.chakraCost)
+                att.chakra = combatRules.chakraAfterSkill(att.chakra, spec.chakraCost)
                 att.armedAction = ActionChoice.ATTACK
             }
-            ActionChoice.ATTACK -> if (att.seal == 0) att.chakra = min(100f, att.chakra + 35f)
+            ActionChoice.ATTACK -> att.chakra = combatRules.chakraAfterAttackHit(att.chakra, sealed = att.seal > 0)
         }
 
         val isCrit = Random.nextFloat() < combat.critChance
-        val totalDamage = (combat.baseDmg * spec.damageMultiplier * (if (isCrit) 1.3f else 1f)).roundToInt()
+        val totalDamage = combatRules.strikeDamage(combat.baseDmg, spec.damageMultiplier, isCrit)
         val anim = playFighterRole(
             att,
             role,
