@@ -7,7 +7,7 @@ import com.squareup.moshi.Moshi
  *
  * O app DEV lê a versão da branch `dev` e o app principal, a da `main`. Ela tem regras
  * gerais (chakra, multiplicadores, dano dos efeitos) e uma linha por ninja. Um ninja sem
- * linha continua com o cálculo automático do jogo. Este arquivo não depende do Android,
+ * linha entra pelos padrões da seção "padroes" (função e elemento do pacote). Este arquivo não depende do Android,
  * para ser testado direto no computador e no GitHub.
  */
 data class BalanceRules(
@@ -51,11 +51,72 @@ data class NinjaBalance(
     /** Efeitos negativos de cada golpe (sempre aplicados quando o golpe acerta). */
     val statuses: StatusLoadout = StatusLoadout(),
     val passive: PassiveKey? = null,
+    /** Ajuste automático: o GitHub corrige vida e dano pelo simulador até ficar no padrão. */
+    val autoTune: Boolean = false,
 )
+
+/** Vida, dano e passiva padrão de uma função (dano, tanque, suporte). */
+data class RoleDefault(val maxHp: Int, val baseDmg: Int, val passive: PassiveKey?)
+
+/** Efeito de assinatura de um elemento: em qual golpe ([move]: ataque, habilidade, ogi) e qual. */
+data class ElementSignature(val move: String, val status: StatusKey)
+
+/**
+ * Padrões para ninja sem linha na tabela (seção "padroes"). O ninja novo já entra com
+ * vida, dano e passiva da função dele, formatos padrão e o efeito do elemento dele.
+ */
+data class BalanceDefaults(
+    val roles: Map<String, RoleDefault> = mapOf(
+        "dano" to RoleDefault(96, 24, PassiveKey.SHARP_EYE),
+        "tanque" to RoleDefault(110, 21, PassiveKey.IRON_WILL),
+        "suporte" to RoleDefault(100, 22, PassiveKey.CHAKRA_FOCUS),
+    ),
+    val shapes: ShotShapes = ShotShapes(ShotShape.SINGLE, ShotShape.SINGLE, ShotShape.AREA),
+    val elementEffects: Map<String, ElementSignature> = mapOf(
+        "fogo" to ElementSignature("habilidade", StatusKey.BURN),
+        "agua" to ElementSignature("habilidade", StatusKey.SLOW),
+        "relampago" to ElementSignature("ogi", StatusKey.PARALYSIS),
+        "vento" to ElementSignature("ogi", StatusKey.SUPPRESS),
+        "terra" to ElementSignature("ogi", StatusKey.SEAL),
+    ),
+) {
+    /** Linha montada pelos padrões. [nature] no formato da tabela ("fogo"...); [role] livre. */
+    fun rowFor(id: String, name: String?, nature: String?, role: String?): NinjaBalance {
+        val r = roles[roleKey(role)] ?: roles["dano"] ?: RoleDefault(96, 24, null)
+        val sig = nature?.let { elementEffects[it] }
+        fun on(move: String) = if (sig != null && sig.move == move) listOf(sig.status) else emptyList()
+        return NinjaBalance(
+            id = id,
+            name = name,
+            nature = nature,
+            maxHp = r.maxHp,
+            baseDmg = r.baseDmg,
+            shapes = shapes,
+            statuses = StatusLoadout(on("ataque"), on("habilidade"), on("ogi")),
+            passive = r.passive,
+            autoTune = true,
+        )
+    }
+
+    companion object {
+        val MOVES = listOf("ataque", "habilidade", "ogi")
+
+        /** "dps"/"dano" → dano; "tank"/"tanque" → tanque; "support"/"suporte" → suporte. */
+        fun roleKey(raw: String?): String {
+            val s = raw?.trim()?.lowercase().orEmpty()
+            return when {
+                s.startsWith("tan") -> "tanque"
+                s.startsWith("sup") -> "suporte"
+                else -> "dano"
+            }
+        }
+    }
+}
 
 data class BalanceTable(
     val rules: BalanceRules = BalanceRules(),
     val ninjas: Map<String, NinjaBalance> = emptyMap(),
+    val defaults: BalanceDefaults = BalanceDefaults(),
 ) {
     companion object {
         /** Usada até a primeira tabela válida chegar (ou sem internet na primeira abertura). */
@@ -237,11 +298,63 @@ object BalanceTableParser {
                 shapes = shapes,
                 statuses = statuses,
                 passive = passive,
+                autoTune = row["ajusteAutomatico"] == true,
             )
         }
+        val defaultsParsed = parseDefaults(root["padroes"], problems)
 
         if (problems.isNotEmpty()) throw BalanceTableException(problems)
-        return BalanceTable(rules = rules, ninjas = ninjas)
+        return BalanceTable(rules = rules, ninjas = ninjas, defaults = defaultsParsed)
+    }
+
+    /** Seção "padroes". Parte ausente: padrão do jogo. */
+    private fun parseDefaults(raw: Any?, problems: MutableList<String>): BalanceDefaults {
+        val d = BalanceDefaults()
+        if (raw == null) return d
+        val m = raw as? Map<*, *> ?: run { problems.add("padroes precisa ser um objeto"); return d }
+
+        val roles = LinkedHashMap(d.roles)
+        (m["funcoes"] as? Map<*, *>)?.forEach { (k, v) ->
+            val key = k.toString()
+            if (key !in d.roles) { problems.add("padroes.funcoes.$key: use dano, tanque ou suporte"); return@forEach }
+            val row = v as? Map<*, *> ?: run { problems.add("padroes.funcoes.$key precisa ser um objeto"); return@forEach }
+            val base = d.roles.getValue(key)
+            val hp = (row["vida"] as? Number)?.toInt() ?: base.maxHp
+            val dmg = (row["dano"] as? Number)?.toInt() ?: base.baseDmg
+            if (hp !in HP_RANGE) problems.add("padroes.funcoes.$key.vida = $hp fora de ${HP_RANGE.first}..${HP_RANGE.last}")
+            if (dmg !in DMG_RANGE) problems.add("padroes.funcoes.$key.dano = $dmg fora de ${DMG_RANGE.first}..${DMG_RANGE.last}")
+            val passive = when (val p = row["passiva"]) {
+                null -> base.passive
+                else -> PassiveKey.fromKey(p.toString()) ?: run {
+                    problems.add("padroes.funcoes.$key.passiva = \"$p\" não existe"); base.passive
+                }
+            }
+            roles[key] = RoleDefault(hp, dmg, passive)
+        }
+
+        val rawShapes = m["formatos"] as? Map<*, *>
+        fun shape(field: String, def: ShotShape): ShotShape {
+            val v = rawShapes?.get(field) ?: return def
+            return ShotShape.fromKey(v.toString()) ?: run { problems.add("padroes.formatos.$field = \"$v\" não existe"); def }
+        }
+        val shapes = ShotShapes(shape("ataque", d.shapes.attack), shape("habilidade", d.shapes.skill), shape("ogi", d.shapes.ultimate))
+
+        val effects = LinkedHashMap(d.elementEffects)
+        (m["efeitoPorElemento"] as? Map<*, *>)?.forEach { (k, v) ->
+            val nature = k.toString()
+            if (nature !in BalanceTable.NATURES) { problems.add("padroes.efeitoPorElemento.$nature não é elemento"); return@forEach }
+            if (v == null) { effects.remove(nature); return@forEach }
+            val row = v as? Map<*, *> ?: run { problems.add("padroes.efeitoPorElemento.$nature precisa ser um objeto"); return@forEach }
+            val move = row["golpe"]?.toString()
+            val status = StatusKey.fromKey(row["efeito"]?.toString())
+            when {
+                move !in BalanceDefaults.MOVES -> problems.add("padroes.efeitoPorElemento.$nature.golpe precisa ser ataque, habilidade ou ogi")
+                status == null -> problems.add("padroes.efeitoPorElemento.$nature.efeito não existe")
+                status == StatusKey.PARALYSIS && move != "ogi" -> problems.add("padroes.efeitoPorElemento.$nature: paralisia só pode estar no ogi")
+                else -> effects[nature] = ElementSignature(move!!, status)
+            }
+        }
+        return BalanceDefaults(roles, shapes, effects)
     }
 
     /** Lê números de uma seção da tabela, anotando cada problema com o nome da seção. */

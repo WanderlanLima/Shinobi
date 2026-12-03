@@ -1,6 +1,6 @@
 {
   "versaoFormato": 1,
-  "observacao": "Tabela de equilíbrio do Shinobi. O app DEV lê a branch dev; o app principal lê a main. Ninja sem linha aqui usa o cálculo automático do jogo. formatos: unico (tiro normal), linha (atravessa) ou area (explosão maior).",
+  "observacao": "Tabela de equilíbrio do Shinobi. O app DEV lê a branch dev; o app principal lê a main. Ninja sem linha aqui entra pelos 'padroes' (função e elemento do pacote). formatos: unico (tiro normal), linha (atravessa) ou area (explosão maior). ajusteAutomatico: o GitHub corrige vida e dano pelo simulador.",
   "regras": {
     "chakraPorTurno": 15,
     "chakraAoAcertar": 20,
@@ -48,6 +48,52 @@
     "focoChakraAoErrar": 5,
     "barreiraEscudo": 15
   },
+  "padroes": {
+    "funcoes": {
+      "dano": {
+        "vida": 96,
+        "dano": 24,
+        "passiva": "olho_certeiro"
+      },
+      "tanque": {
+        "vida": 110,
+        "dano": 21,
+        "passiva": "vontade_de_ferro"
+      },
+      "suporte": {
+        "vida": 100,
+        "dano": 22,
+        "passiva": "foco_de_chakra"
+      }
+    },
+    "formatos": {
+      "ataque": "unico",
+      "habilidade": "unico",
+      "ogi": "area"
+    },
+    "efeitoPorElemento": {
+      "fogo": {
+        "golpe": "habilidade",
+        "efeito": "chamas"
+      },
+      "agua": {
+        "golpe": "habilidade",
+        "efeito": "lentidao"
+      },
+      "relampago": {
+        "golpe": "ogi",
+        "efeito": "paralisia"
+      },
+      "vento": {
+        "golpe": "ogi",
+        "efeito": "suprimido"
+      },
+      "terra": {
+        "golpe": "ogi",
+        "efeito": "selamento"
+      }
+    }
+  },
   "ninjas": {
     "vdfno_100681": {
       "nome": "Hagoromo Otsutsuki [Jovem]",
@@ -67,7 +113,8 @@
           "suprimido"
         ]
       },
-      "passiva": "passos_rapidos"
+      "passiva": "passos_rapidos",
+      "ajusteAutomatico": false
     },
     "vdfno_100384": {
       "nome": "Kabuto [Modo Sennin]",
@@ -80,7 +127,8 @@
         "ogi": "area"
       },
       "efeitos": {},
-      "passiva": "foco_de_chakra"
+      "passiva": "foco_de_chakra",
+      "ajusteAutomatico": false
     },
     "vdfno_100364": {
       "nome": "Kakashi [Anbu]",
@@ -97,7 +145,8 @@
           "paralisia"
         ]
       },
-      "passiva": "olho_certeiro"
+      "passiva": "olho_certeiro",
+      "ajusteAutomatico": false
     },
     "vdfno_100553": {
       "nome": "Killer B [Status Bijuu]",
@@ -110,7 +159,8 @@
         "ogi": "area"
       },
       "efeitos": {},
-      "passiva": "olho_certeiro"
+      "passiva": "olho_certeiro",
+      "ajusteAutomatico": false
     },
     "vdfno_100460": {
       "nome": "Minato Namikaze [Natal]",
@@ -127,7 +177,8 @@
           "chamas"
         ]
       },
-      "passiva": "passos_rapidos"
+      "passiva": "passos_rapidos",
+      "ajusteAutomatico": false
     },
     "jifengmingren": {
       "nome": "Naruto",
@@ -144,7 +195,8 @@
           "selamento"
         ]
       },
-      "passiva": "foco_de_chakra"
+      "passiva": "foco_de_chakra",
+      "ajusteAutomatico": false
     },
     "vdfno_100515": {
       "nome": "Obito Uchiha [Conexão da Dez Caudas]",
@@ -161,7 +213,8 @@
           "paralisia"
         ]
       },
-      "passiva": "passos_rapidos"
+      "passiva": "passos_rapidos",
+      "ajusteAutomatico": false
     },
     "peien": {
       "nome": "Pain: Deva",
@@ -181,7 +234,8 @@
           "suprimido"
         ]
       },
-      "passiva": "foco_de_chakra"
+      "passiva": "foco_de_chakra",
+      "ajusteAutomatico": false
     },
     "vdfno_100501": {
       "nome": "Sai [Traje de Banho]",
@@ -198,7 +252,8 @@
           "lentidao"
         ]
       },
-      "passiva": "olho_certeiro"
+      "passiva": "olho_certeiro",
+      "ajusteAutomatico": false
     },
     "Sasuke": {
       "nome": "Sasuke",
@@ -215,7 +270,8 @@
           "paralisia"
         ]
       },
-      "passiva": "barreira"
+      "passiva": "barreira",
+      "ajusteAutomatico": false
     },
     "vdfno_100676": {
       "nome": "Sasuke Uchiha [Oriental]",
@@ -235,7 +291,8 @@
           "suprimido"
         ]
       },
-      "passiva": "vontade_de_ferro"
+      "passiva": "vontade_de_ferro",
+      "ajusteAutomatico": false
     },
     "vdfno_100341": {
       "nome": "Shino",
@@ -252,7 +309,8 @@
           "veneno"
         ]
       },
-      "passiva": "vontade_de_ferro"
+      "passiva": "vontade_de_ferro",
+      "ajusteAutomatico": false
     },
     "vdfno_100356": {
       "nome": "Temari [Traje de Banho]",
@@ -265,7 +323,8 @@
         "ogi": "area"
       },
       "efeitos": {},
-      "passiva": "vontade_de_ferro"
+      "passiva": "vontade_de_ferro",
+      "ajusteAutomatico": false
     }
   }
 }

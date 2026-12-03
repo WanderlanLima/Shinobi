@@ -10,7 +10,7 @@ import com.example.model.StatusEffectSpec
  * Aplica a tabela de equilíbrio sobre o kit de combate calculado a partir do pacote do ninja.
  *
  * O kit vem sempre do cálculo automático (CombatParser); a tabela só substitui o que ela
- * define. Assim, um ninja sem linha na tabela continua exatamente como era, e aplicar a
+ * define. Um ninja sem linha na tabela entra pelos padrões da tabela (seção "padroes"), e aplicar a
  * tabela sobre um kit recém-calculado dá sempre o mesmo resultado.
  */
 object BalanceApplier {
@@ -45,8 +45,14 @@ object BalanceApplier {
 
     fun apply(kit: DynamicCombatKit, ninjaId: String, table: BalanceTable): DynamicCombatKit {
         val rules = table.rules
-        val row = table.ninjas[ninjaId]
-        val nature = row?.nature?.let { NATURE_BY_NAME[it] }
+        // Sem linha na tabela: o ninja entra pelos padrões (função e elemento do pacote).
+        val row = table.ninjas[ninjaId] ?: table.defaults.rowFor(
+            id = ninjaId,
+            name = null,
+            nature = NATURE_BY_NAME.entries.firstOrNull { it.value == kit.nature }?.key,
+            role = kit.role,
+        )
+        val nature = row.nature?.let { NATURE_BY_NAME[it] }
         val statusRules = rules.statuses
         fun specs(list: List<StatusKey>?): List<StatusEffectSpec> = list.orEmpty().map { key ->
             StatusEffectSpec(
@@ -57,7 +63,7 @@ object BalanceApplier {
                 potency = 0,
             )
         }
-        val passive = row?.passive
+        val passive = row.passive
         return kit.copy(
             nature = nature ?: kit.nature,
             passive = passive,
@@ -67,22 +73,22 @@ object BalanceApplier {
             // Efeitos só vêm da tabela; a perseguição não aplica efeitos.
             chasers = kit.chasers.map { it.copy(statusEffects = emptyList()) },
             natureLabel = nature?.let { NATURE_LABELS[it] } ?: kit.natureLabel,
-            maxHp = row?.maxHp ?: kit.maxHp,
-            baseDmg = row?.baseDmg ?: kit.baseDmg,
+            maxHp = row.maxHp ?: kit.maxHp,
+            baseDmg = row.baseDmg ?: kit.baseDmg,
             attack = kit.attack.copy(
-                shape = row?.shapes?.attack ?: ShotShape.SINGLE,
-                statusEffects = specs(row?.statuses?.attack),
+                shape = row.shapes.attack,
+                statusEffects = specs(row.statuses.attack),
             ),
             skill = kit.skill.copy(
                 chakraCost = rules.skillCost,
                 damageMultiplier = rules.skillMultiplier,
-                shape = row?.shapes?.skill ?: ShotShape.SINGLE,
-                statusEffects = specs(row?.statuses?.skill),
+                shape = row.shapes.skill,
+                statusEffects = specs(row.statuses.skill),
             ),
             ultimate = kit.ultimate.copy(
                 damageMultiplier = rules.ultimateMultiplier,
-                shape = row?.shapes?.ultimate ?: ShotShape.SINGLE,
-                statusEffects = specs(row?.statuses?.ultimate),
+                shape = row.shapes.ultimate,
+                statusEffects = specs(row.statuses.ultimate),
             ),
         )
     }
