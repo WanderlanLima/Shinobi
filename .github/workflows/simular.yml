@@ -48,7 +48,7 @@ jobs:
       - name: Simulador
         env:
           SIMULAR: '1'
-        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.BalanceTunerTest' --no-daemon
+        run: gradle :app:testDebugUnitTest --rerun --tests 'com.example.engine.rules.BalanceTunerTest' --no-daemon
 
       - name: Publicar resultado
         env:

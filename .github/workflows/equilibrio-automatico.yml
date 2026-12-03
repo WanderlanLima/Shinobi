@@ -47,7 +47,7 @@ jobs:
       - name: Simulador e ajuste
         env:
           AJUSTE_AUTOMATICO: '1'
-        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.BalanceTunerTest' --no-daemon
+        run: gradle :app:testDebugUnitTest --rerun --tests 'com.example.engine.rules.BalanceTunerTest' --no-daemon
 
       - name: Gravar na tabela
         run: python3 .github/scripts/equilibrio_automatico.py aplicar
