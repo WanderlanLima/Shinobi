@@ -78,17 +78,26 @@ object BalanceApplier {
             attack = kit.attack.copy(
                 shape = row.shapes.attack,
                 statusEffects = specs(row.statuses.attack),
+                description = row.descriptions["ataque"] ?: MoveDescriptions.describe(
+                    "ataque", row.shapes.attack, kit.attack.damageMultiplier, row.statuses.attack, statusRules,
+                ),
             ),
             skill = kit.skill.copy(
                 chakraCost = rules.skillCost,
                 damageMultiplier = rules.skillMultiplier,
                 shape = row.shapes.skill,
                 statusEffects = specs(row.statuses.skill),
+                description = row.descriptions["habilidade"] ?: MoveDescriptions.describe(
+                    "habilidade", row.shapes.skill, rules.skillMultiplier, row.statuses.skill, statusRules,
+                ),
             ),
             ultimate = kit.ultimate.copy(
                 damageMultiplier = rules.ultimateMultiplier,
                 shape = row.shapes.ultimate,
                 statusEffects = specs(row.statuses.ultimate),
+                description = row.descriptions["ogi"] ?: MoveDescriptions.describe(
+                    "ogi", row.shapes.ultimate, rules.ultimateMultiplier, row.statuses.ultimate, statusRules,
+                ),
             ),
         )
     }

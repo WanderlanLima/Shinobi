@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material3.Icon
@@ -31,6 +32,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,7 @@ fun MenuScreen(
     onStartMode: (GameMode) -> Unit,
 ) {
     val aiDifficulty = viewModel.uiState.collectAsState().value.aiDifficulty
+    var showHelp by remember { mutableStateOf(false) }
     val embers = remember {
         List(14) { i ->
             EmberSeed(
@@ -189,6 +193,7 @@ fun MenuScreen(
                             aiDifficulty = aiDifficulty,
                             onChangeDifficulty = viewModel::setAiDifficulty,
                             onStartMode = onStartMode,
+                            onHelp = { showHelp = true },
                             modifier = Modifier.width(if (isCompactHeight) 300.dp else 360.dp),
                         )
                     }
@@ -212,6 +217,7 @@ fun MenuScreen(
                             aiDifficulty = aiDifficulty,
                             onChangeDifficulty = viewModel::setAiDifficulty,
                             onStartMode = onStartMode,
+                            onHelp = { showHelp = true },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 460.dp)
@@ -221,6 +227,8 @@ fun MenuScreen(
                 }
             }
         }
+
+        if (showHelp) HowToPlayScreen(onClose = { showHelp = false })
     }
 }
 
@@ -312,6 +320,7 @@ private fun ActionButtonsColumn(
     aiDifficulty: AiDifficulty,
     onChangeDifficulty: (AiDifficulty) -> Unit,
     onStartMode: (GameMode) -> Unit,
+    onHelp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -488,6 +497,38 @@ private fun ActionButtonsColumn(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = ShinobiTextMuted,
+                )
+            }
+        }
+
+        // Regras do jogo
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("how_to_play_button")
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onHelp),
+            shape = RoundedCornerShape(12.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, ShinobiBorderLight),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = ShinobiAmberLight,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "Como jogar",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ShinobiTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }

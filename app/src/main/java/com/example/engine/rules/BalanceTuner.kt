@@ -85,6 +85,7 @@ class BalanceTuner(
             put("efeitos", effects)
             row.passive?.let { put("passiva", it.key) }
             put("ajusteAutomatico", row.autoTune)
+            if (row.descriptions.isNotEmpty()) put("descricoes", row.descriptions)
         }
 
         /** Relatório para o Studio: porcentagem de vitórias de cada ninja. */

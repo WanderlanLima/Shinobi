@@ -53,6 +53,8 @@ data class NinjaBalance(
     val passive: PassiveKey? = null,
     /** Ajuste automático: o GitHub corrige vida e dano pelo simulador até ficar no padrão. */
     val autoTune: Boolean = false,
+    /** Texto próprio de cada golpe ("ataque", "habilidade", "ogi"). Sem texto: descrição automática. */
+    val descriptions: Map<String, String> = emptyMap(),
 )
 
 /** Vida, dano e passiva padrão de uma função (dano, tanque, suporte). */
@@ -299,12 +301,27 @@ object BalanceTableParser {
                 statuses = statuses,
                 passive = passive,
                 autoTune = row["ajusteAutomatico"] == true,
+                descriptions = parseDescriptions(id, row["descricoes"], problems),
             )
         }
         val defaultsParsed = parseDefaults(root["padroes"], problems)
 
         if (problems.isNotEmpty()) throw BalanceTableException(problems)
         return BalanceTable(rules = rules, ninjas = ninjas, defaults = defaultsParsed)
+    }
+
+    private fun parseDescriptions(id: String, raw: Any?, problems: MutableList<String>): Map<String, String> {
+        if (raw == null) return emptyMap()
+        val m = raw as? Map<*, *> ?: run { problems.add("ninjas.$id.descricoes precisa ser um objeto"); return emptyMap() }
+        val out = linkedMapOf<String, String>()
+        for ((k, v) in m) {
+            val move = k.toString()
+            if (move !in BalanceDefaults.MOVES) { problems.add("ninjas.$id.descricoes.$move: use ataque, habilidade ou ogi"); continue }
+            val text = (v as? String)?.trim() ?: run { problems.add("ninjas.$id.descricoes.$move precisa ser um texto"); continue }
+            if (text.length > 240) problems.add("ninjas.$id.descricoes.$move tem mais de 240 letras")
+            if (text.isNotEmpty()) out[move] = text
+        }
+        return out
     }
 
     /** Seção "padroes". Parte ausente: padrão do jogo. */
