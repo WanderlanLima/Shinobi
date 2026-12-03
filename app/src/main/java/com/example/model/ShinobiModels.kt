@@ -497,6 +497,35 @@ class LoadedNinjaRuntime(
     private val onDispose: () -> Unit,
 ) {
     fun dispose() = onDispose()
+
+    /**
+     * O mesmo ninja carregado, com outro [NinjaRosterEntry] (ex.: a tabela de equilíbrio mudou
+     * a vida ou os efeitos). As imagens e os sons são os mesmos: não recarrega nada.
+     */
+    fun withEntry(newEntry: NinjaRosterEntry) = LoadedNinjaRuntime(
+        entry = newEntry,
+        facing = facing,
+        roles = roles,
+        animations = animations,
+        effects = effects,
+        legacySpineEffects = legacySpineEffects,
+        soundIds = soundIds,
+        videoRefs = videoRefs,
+        actionEvents = actionEvents,
+        charWorldScale = charWorldScale,
+        bodyHeight = bodyHeight,
+        bodyWidth = bodyWidth,
+        onDispose = onDispose,
+    )
+
+    /** Memória das imagens deste ninja (para o limite dos ninjas guardados entre partidas). */
+    val memoryBytes: Long by lazy {
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<android.graphics.Bitmap, Boolean>())
+        animations.values.forEach { a -> a.pages.forEach { seen.add(it.bitmap) } }
+        effects.values.forEach { a -> a.pages.forEach { seen.add(it.bitmap) } }
+        legacySpineEffects.values.forEach { a -> a.pages.forEach { seen.add(it.bitmap) } }
+        seen.sumOf { if (it.isRecycled) 0L else it.allocationByteCount.toLong() }
+    }
 }
 
 /**

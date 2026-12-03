@@ -35,6 +35,8 @@ import kotlinx.coroutines.withContext
 
 private const val MIN_LOADING_MS = 600L
 private const val KEY_AI_DIFFICULTY = "ai_difficulty"
+/** Memória estimada de um ninja ainda não carregado nenhuma vez. */
+private const val DEFAULT_NINJA_BYTES = 250L * 1_048_576
 
 data class ShinobiAppUiState(
     val screen: GameScreen = GameScreen.MENU,
@@ -57,6 +59,8 @@ data class ShinobiAppUiState(
     val ninjaDownloadMessage: String? = null,
     val ninjaDownloadProgress: Float = 0f,
     val loadingMatch: Boolean = false,
+    /** Tempo de carregamento da última partida (mostrado só no Shinobi DEV). */
+    val loadReport: String? = null,
     /** Andamento do carregamento da partida, de 0 a 1. */
     val loadProgress: Float = 0f,
     val loadError: String? = null,
@@ -316,14 +320,31 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                 val unique = LinkedHashMap<String, NinjaRosterEntry>()
                 (team0 + team1).forEach { unique[it.id] = it }
 
-                // ninjas que continuam no time já estão carregados: só descarta os que saíram
-                // (e com os mesmos valores de combate: se a tabela de equilíbrio mudou, recarrega)
-                val keptById = activeRuntimes
-                    .filter { unique[it.entry.id]?.combat == it.entry.combat }
-                    .associateBy { it.entry.id }
-                activeRuntimes.filterNot { keptById[it.entry.id] === it }.forEach { it.dispose() }
+                // Ninjas guardados de partidas anteriores entram sem recarregar. Se só a tabela de
+                // equilíbrio mudou (vida, efeitos...), as imagens são as mesmas: troca só os dados.
+                val keptById = LinkedHashMap<String, LoadedNinjaRuntime>()
+                val stale = mutableListOf<LoadedNinjaRuntime>()
+                for (rt in activeRuntimes) {
+                    val wanted = unique[rt.entry.id] ?: continue
+                    if (sameAssets(wanted, rt.entry)) {
+                        keptById[rt.entry.id] = if (wanted == rt.entry) rt else rt.withEntry(wanted)
+                    } else {
+                        stale.add(rt)
+                    }
+                }
+                stale.forEach { it.dispose() }
+                val others = activeRuntimes.filter { it.entry.id !in unique.keys }.toMutableList()
                 activeRuntimes.clear()
+                // abre espaço antes de carregar os novos: descarta os guardados há mais tempo sem uso
+                val toLoadCount = unique.size - keptById.size
+                if (toLoadCount > 0) {
+                    val known = (keptById.values + others).map { it.memoryBytes }.filter { it > 0 }
+                    val perNinja = if (known.isNotEmpty()) known.average().toLong() else DEFAULT_NINJA_BYTES
+                    evictLeastRecent(others, keptById.values.sumOf { it.memoryBytes } + perNinja * toLoadCount)
+                }
                 activeRuntimes.addAll(keptById.values)
+                activeRuntimes.addAll(others)
+                val loadMs = HashMap<String, Long>()
 
                 // cada ninja informa o próprio andamento; a barra mostra a média
                 val parts = FloatArray(unique.size)
@@ -343,8 +364,12 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                                 report(slot, 1f)
                                 kept
                             } else {
+                                val t0 = System.currentTimeMillis()
                                 loader.loadNinjaForBattle(entry) { report(slot, it) }
-                                    .also { report(slot, 1f) }
+                                    .also {
+                                        report(slot, 1f)
+                                        synchronized(loadMs) { loadMs[entry.id] = System.currentTimeMillis() - t0 }
+                                    }
                             }
                         }
                     }.awaitAll()
@@ -354,6 +379,22 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                 val rTeam1 = team1.map { byId.getValue(it.id) }
 
                 activeRuntimes.addAll(loadedList.filterNot { keptById[it.entry.id] === it })
+                val now = System.currentTimeMillis()
+                unique.keys.forEach { lastUsedAt[it] = now }
+                evictLeastRecent(activeRuntimes.filter { it.entry.id !in unique.keys }.toMutableList(),
+                    activeRuntimes.filter { it.entry.id in unique.keys }.sumOf { it.memoryBytes })
+                val totalMs = now - startedAt
+                val report = buildString {
+                    append("Carregou em ${"%.1f".format(totalMs / 1000f)} s")
+                    unique.values.forEach { e ->
+                        val ms = loadMs[e.id]
+                        val mb = byId(loadedList, e.id)?.memoryBytes?.div(1_048_576) ?: 0
+                        append(" · ${e.name.split(" ").first()}: ")
+                        append(if (ms == null) "da memória" else "${"%.1f".format(ms / 1000f)} s")
+                        append(" ($mb MB)")
+                    }
+                }
+                android.util.Log.i("ShinobiLoad", report)
                 // evita que a tela pisque quando o carregamento é muito rápido
                 _uiState.update { it.copy(loadProgress = 1f) }
                 delay(maxOf(350L, MIN_LOADING_MS - (System.currentTimeMillis() - startedAt)))
@@ -363,6 +404,7 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
                         matchTeams = rTeam0 to rTeam1,
                         matchKey = it.matchKey + 1,
                         screen = GameScreen.BATTLE,
+                        loadReport = report,
                     )
                 }
             } catch (t: Throwable) {
@@ -397,7 +439,7 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun exitToMenu() {
-        disposeActiveRuntimes()
+        // os ninjas ficam guardados para a próxima partida (dentro do limite de memória)
         _uiState.update {
             it.copy(
                 matchTeams = null,
@@ -406,12 +448,70 @@ class ShinobiViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Mesmo pacote (tudo igual, menos os valores de combate da tabela). */
+    private fun sameAssets(a: NinjaRosterEntry, b: NinjaRosterEntry) = a.copy(combat = b.combat) == b
+
+    private fun byId(list: List<LoadedNinjaRuntime>, id: String) = list.firstOrNull { it.entry.id == id }
+
+    /** Limite de memória das imagens dos ninjas guardados: uma parte da RAM do aparelho. */
+    private val cacheBudgetBytes: Long by lazy {
+        val am = getApplication<Application>().getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val total = am?.let { android.app.ActivityManager.MemoryInfo().also { mi -> it.getMemoryInfo(mi) }.totalMem } ?: 0L
+        if (total <= 0L) 400L * 1_048_576 else (total * 0.15).toLong().coerceIn(300L * 1_048_576, 1_200L * 1_048_576)
+    }
+
+    private val lastUsedAt = HashMap<String, Long>()
+
+    /**
+     * Descarta ninjas de [candidates] (os guardados há mais tempo sem uso primeiro) até a memória
+     * dos que ficam, somada a [reservedBytes], caber no limite.
+     */
+    private fun evictLeastRecent(candidates: MutableList<LoadedNinjaRuntime>, reservedBytes: Long) {
+        candidates.sortBy { lastUsedAt[it.entry.id] ?: 0L }
+        var total = reservedBytes + candidates.sumOf { it.memoryBytes }
+        while (candidates.isNotEmpty() && total > cacheBudgetBytes) {
+            val victim = candidates.removeAt(0)
+            total -= victim.memoryBytes
+            activeRuntimes.remove(victim)
+            victim.dispose()
+        }
+    }
+
+    /** Pouca memória no aparelho: solta os ninjas guardados que não estão na partida atual. */
+    private fun trimCache() {
+        val inMatch = _uiState.value.matchTeams?.let { (a, b) -> (a + b).map { it.entry.id }.toSet() }.orEmpty()
+        activeRuntimes.filter { it.entry.id !in inMatch }.forEach {
+            activeRuntimes.remove(it)
+            it.dispose()
+        }
+    }
+
+    private val memoryCallbacks = object : android.content.ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            @Suppress("DEPRECATION")
+            val low = level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            if (low) viewModelScope.launch { if (!_uiState.value.loadingMatch) trimCache() }
+        }
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() {
+            viewModelScope.launch { if (!_uiState.value.loadingMatch) trimCache() }
+        }
+    }
+
+    init {
+        application.registerComponentCallbacks(memoryCallbacks)
+    }
+
     private fun disposeActiveRuntimes() {
         activeRuntimes.forEach { it.dispose() }
         activeRuntimes.clear()
     }
 
     override fun onCleared() {
+        getApplication<Application>().unregisterComponentCallbacks(memoryCallbacks)
         disposeActiveRuntimes()
         audioEngine.release()
         super.onCleared()

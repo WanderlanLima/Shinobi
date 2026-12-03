@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -146,6 +147,16 @@ fun BattleScreen(
             .background(ShinobiBg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+        if (com.example.BuildConfig.IS_DEV) {
+            DevLoadReport(
+                report = appState.loadReport,
+                matchKey = matchKey,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(10f)
+                    .padding(bottom = 96.dp),
+            )
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             // Zone 1: Top HUD Strip
             if (ui != null) {
@@ -1529,4 +1540,24 @@ private fun WindKunaiIndicator(strength: Float, angleDeg: Int) {
             maxLines = 1,
         )
     }
+}
+
+/** Shinobi DEV: quanto tempo a partida levou para carregar (some sozinho depois de alguns segundos). */
+@Composable
+private fun DevLoadReport(report: String?, matchKey: Int, modifier: Modifier = Modifier) {
+    if (report == null) return
+    var visible by remember(matchKey) { mutableStateOf(true) }
+    LaunchedEffect(matchKey) {
+        kotlinx.coroutines.delay(9000)
+        visible = false
+    }
+    if (!visible) return
+    Text(
+        text = "DEV · $report",
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+        color = Color(0xFFFDE68A),
+        modifier = modifier
+            .background(Color(0xCC0B1020), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
 }

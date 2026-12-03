@@ -8,6 +8,9 @@ import com.example.importer.NinjaStorage
 import com.example.importer.StoredImportedNinjaRecord
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -61,6 +64,112 @@ class NinjaLoader(
         } else {
             MAX_SHEET_DIM
         }
+    }
+
+    /**
+     * Decodificações de imagem ao mesmo tempo, somando todos os ninjas que carregam juntos.
+     * Usa os núcleos do aparelho sem passar de 4, para não estourar a memória no pico.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(
+        (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
+    )
+
+    /** O que fazer com cada pasta de animação do pacote (ver loadImportedLegacyRuntime). */
+    private sealed class LegacyAnimPlan(val folder: File, val key: String) {
+        class Texture(folder: File, val json: JSONObject, val pageNames: List<String>, val rebuilt: Boolean, key: String) :
+            LegacyAnimPlan(folder, key)
+        class Sheet(folder: File, val sheetFile: File, val jsonFile: File?, val jsonText: String?, key: String) :
+            LegacyAnimPlan(folder, key)
+    }
+
+    private sealed class LegacyDecoded {
+        class Pages(val pages: List<LoadedBitmapPage>) : LegacyDecoded()
+        class Repacked(val anim: CompiledAnimation) : LegacyDecoded()
+    }
+
+    private class ParticleFolderResult(
+        val spineId: String,
+        val sheets: List<Pair<String, CompiledAnimation>>,
+        val spine: LegacySpineData?,
+        val bitmaps: List<Bitmap>,
+    )
+
+    /**
+     * Identidade barata de um arquivo de imagem: tamanho + CRC do começo e do fim. Duas pastas com
+     * o mesmo arquivo (attack/attackAction no pacote) dão a mesma chave e são decodificadas uma vez.
+     */
+    private fun quickFileKey(file: File): String {
+        val len = file.length()
+        val crc = java.util.zip.CRC32()
+        runCatching {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val buf = ByteArray(minOf(len, 65_536L).toInt())
+                raf.readFully(buf)
+                crc.update(buf)
+                if (len > buf.size) {
+                    raf.seek(len - buf.size)
+                    raf.readFully(buf)
+                    crc.update(buf)
+                }
+            }
+        }
+        return "$len-${crc.value}"
+    }
+
+    /** Uma pasta de particulas/: spritesheets de efeito e o Spine original, se houver. */
+    private fun loadLegacyParticleFolder(spFolder: File): ParticleFolderResult {
+        val spineId = spFolder.name
+        val files = spFolder.listFiles().orEmpty()
+        val bitmaps = mutableListOf<Bitmap>()
+        val sheets = mutableListOf<Pair<String, CompiledAnimation>>()
+        for (sj in files.filter { it.name.lowercase().endsWith("_spritesheet.json") }) {
+            val animName = sj.name.removeSuffix("_spritesheet.json")
+            val png = File(spFolder, "${animName}_spritesheet.png")
+            if (!png.exists()) continue
+            val page = decodeSampledBitmap(ResourceRef.LocalFile(png.absolutePath)) ?: continue
+            bitmaps.add(page.bitmap)
+            try {
+                val compiled = SpriteAnimator.parseSpritesheetJson(
+                    JSONObject(sj.readText()),
+                    animName,
+                    "particulas/$spineId",
+                    listOf(png.name),
+                    1f,
+                )
+                compiled.pages = listOf(page)
+                sheets.add(animName to compiled)
+            } catch (_: Exception) {
+            }
+        }
+        var spine: LegacySpineData? = null
+        val rawJson = files.firstOrNull {
+            it.name.lowercase().endsWith(".json") && !it.name.lowercase().endsWith("_spritesheet.json")
+        }
+        val atlasFile = files.firstOrNull { it.name.lowercase().endsWith(".atlas") }
+        if (rawJson != null && atlasFile != null) {
+            try {
+                val parsed = parseRawSpineAtlasAndJson(JSONObject(rawJson.readText()), atlasFile.readText())
+                if (parsed != null) {
+                    val imgByName = files.filter {
+                        val low = it.name.lowercase()
+                        (low.endsWith(".png") || low.endsWith(".webp")) && !low.endsWith("_spritesheet.png")
+                    }.associateBy { it.name.lowercase() }
+                    val pages = parsed.second.mapNotNull { pageName ->
+                        val matched = imgByName[pageName.substringAfterLast('/').lowercase()] ?: return@mapNotNull null
+                        decodeSampledBitmap(ResourceRef.LocalFile(matched.absolutePath), effectTexture = true)?.also {
+                            bitmaps.add(it.bitmap)
+                        }
+                    }
+                    if (pages.isNotEmpty() && pages.size == parsed.second.size) {
+                        parsed.first.pages = pages
+                        spine = parsed.first
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return ParticleFolderResult(spineId, sheets, spine, bitmaps)
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -1538,11 +1647,11 @@ class NinjaLoader(
         )
     }
 
-    private fun loadImportedLegacyRuntime(
+    private suspend fun loadImportedLegacyRuntime(
         entry: NinjaRosterEntry,
         record: StoredImportedNinjaRecord,
     ): LoadedNinjaRuntime {
-        val bitmapsToRecycle = mutableListOf<Bitmap>()
+        val bitmapsToRecycle = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
         val loadedSounds = mutableListOf<Int>()
         val animations = LinkedHashMap<String, CompiledAnimation>()
         val effects = LinkedHashMap<String, CompiledAnimation>()
@@ -1565,9 +1674,13 @@ class NinjaLoader(
         }
 
         val animDir = File(record.rootDir, "animacoes")
-        val sharedRebuiltPages = HashMap<String, List<LoadedBitmapPage>>()
+
+        // 1) Plano de cada pasta (barato: só lê os .json e o tamanho dos arquivos).
+        //    Pastas com as mesmas imagens (attack/attackAction, hurt1/D_stand_behit1...) ganham a
+        //    mesma chave e são decodificadas uma vez só.
+        val plans = mutableListOf<LegacyAnimPlan>()
         if (animDir.exists()) {
-            animDir.listFiles()?.filter { it.isDirectory }?.forEach { folder ->
+            animDir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { folder ->
                 val files = folder.listFiles().orEmpty()
                 val jsonFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.json") }
                 // sheet dividido em páginas (escala fixa, frames recortados): carrega todas as páginas
@@ -1577,76 +1690,106 @@ class NinjaLoader(
                 // remontados a partir de frames/ na importação (ver FrameSourceRebuilder)
                 val rebuilt = texJson?.optJSONObject("meta")?.has(FrameSourceRebuilder.META_MARKER) == true
                 if (texJson != null && (pageNames.size > 1 || rebuilt)) {
-                    // chase1/chase1Action e as cópias da ultimate têm os mesmos quadros: uma só cópia na memória
-                    val shareKey = if (rebuilt) rebuiltPagesKey(folder, texJson, pageNames) else null
-                    val pages = shareKey?.let { sharedRebuiltPages[it] }
-                        ?: loadTexturePages(folder, texJson, pageNames, rebuilt, isChaseFolder(folder.name))
-                            ?.also { list ->
-                                list.forEach { bitmapsToRecycle.add(it.bitmap) }
-                                if (shareKey != null) sharedRebuiltPages[shareKey] = list
-                            }
-                        ?: return@forEach
+                    val key = rebuiltPagesKey(folder, texJson, pageNames)?.let { "tex|$rebuilt|$it" } ?: "tex|${folder.absolutePath}"
+                    plans.add(LegacyAnimPlan.Texture(folder, texJson, pageNames, rebuilt, key))
+                    return@forEach
+                }
+                val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") }
+                    ?: files.filter { Regex(".*_spritesheet_p\\d+\\.png").matches(it.name.lowercase()) }.minByOrNull { it.name }
+                    ?: return@forEach
+                val jsonText = jsonFile?.let { runCatching { it.readText() }.getOrNull() }
+                val key = "sheet|${quickFileKey(sheetFile)}|${jsonText?.hashCode() ?: 0}"
+                plans.add(LegacyAnimPlan.Sheet(folder, sheetFile, jsonFile, jsonText, key))
+            }
+        }
+
+        // 2) Decodifica as imagens em paralelo (limite global de decodificações ao mesmo tempo).
+        val decodedByKey: Map<String, LegacyDecoded?> = coroutineScope {
+            plans.distinctBy { it.key }.map { plan ->
+                async(decodeDispatcher) {
+                    plan.key to when (plan) {
+                        is LegacyAnimPlan.Texture -> loadTexturePages(
+                            plan.folder, plan.json, plan.pageNames, plan.rebuilt, isChaseFolder(plan.folder.name),
+                        )?.let { LegacyDecoded.Pages(it) }
+                        is LegacyAnimPlan.Sheet -> {
+                            // grades grandes demais são reempacotadas em vez de reduzidas por inteiro
+                            plan.jsonFile?.let { loadOversizedSheet(plan.sheetFile, it, plan.folder.name) }
+                                ?.let { LegacyDecoded.Repacked(it) }
+                                ?: decodeSampledBitmap(ResourceRef.LocalFile(plan.sheetFile.absolutePath))
+                                    ?.let { LegacyDecoded.Pages(listOf(it)) }
+                        }
+                    }
+                }
+            }.awaitAll().toMap()
+        }
+        decodedByKey.values.forEach { d ->
+            when (d) {
+                is LegacyDecoded.Pages -> d.pages.forEach { bitmapsToRecycle.add(it.bitmap) }
+                is LegacyDecoded.Repacked -> d.anim.pages.forEach { bitmapsToRecycle.add(it.bitmap) }
+                null -> Unit
+            }
+        }
+
+        // 3) Monta cada animação com as imagens já prontas.
+        for (plan in plans) {
+            val decoded = decodedByKey[plan.key] ?: continue
+            val folder = plan.folder
+            when (plan) {
+                is LegacyAnimPlan.Texture -> {
+                    val pages = (decoded as? LegacyDecoded.Pages)?.pages ?: continue
                     try {
                         val compiled = SpriteAnimator.parseSpritesheetJson(
-                            json = texJson,
+                            json = plan.json,
                             slug = folder.name,
                             baseDir = "animacoes/${folder.name}",
-                            fallbackImageFiles = pageNames,
+                            fallbackImageFiles = plan.pageNames,
                             defaultWorldToPixelScale = 1f,
                         )
                         compiled.pages = pages
                         animations[folder.name] = compiled
                     } catch (_: Exception) {
                     }
-                    return@forEach
                 }
-                val sheetFile = files.firstOrNull { it.name.lowercase().endsWith("_spritesheet.png") }
-                    ?: files.filter { Regex(".*_spritesheet_p\\d+\\.png").matches(it.name.lowercase()) }.minByOrNull { it.name }
-                    ?: return@forEach
-                // grades grandes demais são reempacotadas em vez de reduzidas por inteiro
-                val repacked = jsonFile?.let { loadOversizedSheet(sheetFile, it, folder.name) }
-                if (repacked != null) {
-                    repacked.pages.forEach { bitmapsToRecycle.add(it.bitmap) }
-                    animations[folder.name] = repacked
-                    return@forEach
-                }
-
-                val page = decodeSampledBitmap(ResourceRef.LocalFile(sheetFile.absolutePath)) ?: return@forEach
-                bitmapsToRecycle.add(page.bitmap)
-
-                var compiled: CompiledAnimation? = null
-                if (jsonFile != null) {
-                    try {
-                        compiled = SpriteAnimator.parseSpritesheetJson(
-                            json = JSONObject(jsonFile.readText()),
+                is LegacyAnimPlan.Sheet -> {
+                    if (decoded is LegacyDecoded.Repacked) {
+                        animations[folder.name] = decoded.anim.copy(slug = folder.name, originalName = folder.name)
+                        continue
+                    }
+                    val page = (decoded as LegacyDecoded.Pages).pages.first()
+                    var compiled: CompiledAnimation? = null
+                    if (plan.jsonText != null) {
+                        try {
+                            compiled = SpriteAnimator.parseSpritesheetJson(
+                                json = JSONObject(plan.jsonText),
+                                slug = folder.name,
+                                baseDir = "animacoes/${folder.name}",
+                                fallbackImageFiles = listOf(plan.sheetFile.name),
+                                defaultWorldToPixelScale = 1f,
+                            )
+                            compiled.pages = listOf(page)
+                        } catch (_: Exception) {
+                            compiled = null
+                        }
+                    }
+                    if (compiled == null) {
+                        val ins = insByAnim[folder.name.lowercase()] ?: insByAnim[CombatParser.toGameSlug(folder.name)]
+                        val durMs = ((ins?.optDouble("baseDurationSec", 1.2) ?: 1.2) * 1000.0).roundToInt()
+                        val fw = minOf(page.bitmap.width, 256)
+                        val fh = minOf(page.bitmap.height, 256)
+                        compiled = SpriteAnimator.buildGridCompiledAnimation(
                             slug = folder.name,
-                            baseDir = "animacoes/${folder.name}",
-                            fallbackImageFiles = listOf(sheetFile.name),
-                            defaultWorldToPixelScale = 1f,
+                            imageFile = plan.sheetFile.name,
+                            fw = fw,
+                            fh = fh,
+                            n = 1,
+                            cols = 1,
+                            fps = 24,
+                            durationMs = durMs,
                         )
                         compiled.pages = listOf(page)
-                    } catch (_: Exception) {
-                        compiled = null
                     }
+                    animations[folder.name] = compiled
                 }
-                if (compiled == null) {
-                    val ins = insByAnim[folder.name.lowercase()] ?: insByAnim[CombatParser.toGameSlug(folder.name)]
-                    val durMs = ((ins?.optDouble("baseDurationSec", 1.2) ?: 1.2) * 1000.0).roundToInt()
-                    val fw = minOf(page.bitmap.width, 256)
-                    val fh = minOf(page.bitmap.height, 256)
-                    compiled = SpriteAnimator.buildGridCompiledAnimation(
-                        slug = folder.name,
-                        imageFile = sheetFile.name,
-                        fw = fw,
-                        fh = fh,
-                        n = 1,
-                        cols = 1,
-                        fps = 24,
-                        durationMs = durMs,
-                    )
-                    compiled.pages = listOf(page)
-                }
-                animations[folder.name] = compiled
             }
         }
         enrichAnimationsWithInstructions(animations, instructionsJson)
@@ -1654,65 +1797,33 @@ class NinjaLoader(
         val animSlugs = animations.keys.toList()
         val normalizedRoles = CombatParser.normalizeCharacterRoles(record.roles, animSlugs)
         val idleAnim = animations[normalizedRoles.idle ?: "idle"] ?: animations.values.firstOrNull()
-        animations.values.forEach { anim ->
-            if (!anim.hasExplicitAnchor) SpriteAnimator.calibrateLegacyPivotFromImage(anim)
+        coroutineScope {
+            animations.values.filter { !it.hasExplicitAnchor }.map { anim ->
+                async(decodeDispatcher) { SpriteAnimator.calibrateLegacyPivotFromImage(anim) }
+            }.awaitAll()
         }
         val (charWorldScale, bodyHeight, bodyWidth) = computeCharacterScaleFromIdle(idleAnim)
         fixShrunkenAnimations(entry.id, idleAnim, animations.values, File(record.rootDir, "scale_fixes.json"))
 
+        // Partículas: cada pasta decodificada em paralelo; o registro dos nomes é feito depois, em ordem.
         val particulasDir = File(record.rootDir, "particulas")
-        if (particulasDir.exists()) {
-            particulasDir.listFiles()?.filter { it.isDirectory }?.forEach { spFolder ->
-                val spineId = spFolder.name
-                val files = spFolder.listFiles().orEmpty()
-                val sheetJsons = files.filter { it.name.lowercase().endsWith("_spritesheet.json") }
-                for (sj in sheetJsons) {
-                    val animName = sj.name.removeSuffix("_spritesheet.json")
-                    val png = File(spFolder, "${animName}_spritesheet.png")
-                    if (!png.exists()) continue
-                    val page = decodeSampledBitmap(ResourceRef.LocalFile(png.absolutePath)) ?: continue
-                    bitmapsToRecycle.add(page.bitmap)
-                    try {
-                        val compiled = SpriteAnimator.parseSpritesheetJson(
-                            JSONObject(sj.readText()),
-                            animName,
-                            "particulas/$spineId",
-                            listOf(png.name),
-                            1f,
-                        )
-                        compiled.pages = listOf(page)
-                        registerEffectAliases(effects, spineId, animName, compiled)
-                    } catch (_: Exception) {
-                    }
-                }
-                val rawJson = files.firstOrNull {
-                    it.name.lowercase().endsWith(".json") && !it.name.lowercase().endsWith("_spritesheet.json")
-                }
-                val atlasFile = files.firstOrNull { it.name.lowercase().endsWith(".atlas") }
-                if (rawJson != null && atlasFile != null) {
-                    try {
-                        val parsed = parseRawSpineAtlasAndJson(JSONObject(rawJson.readText()), atlasFile.readText())
-                        if (parsed != null) {
-                            val imgByName = files.filter {
-                                val low = it.name.lowercase()
-                                (low.endsWith(".png") || low.endsWith(".webp")) && !low.endsWith("_spritesheet.png")
-                            }.associateBy { it.name.lowercase() }
-                            val pages = parsed.second.mapNotNull { pageName ->
-                                val matched = imgByName[pageName.substringAfterLast('/').lowercase()] ?: return@mapNotNull null
-                                decodeSampledBitmap(ResourceRef.LocalFile(matched.absolutePath), effectTexture = true)?.also {
-                                    bitmapsToRecycle.add(it.bitmap)
-                                }
-                            }
-                            if (pages.isNotEmpty() && pages.size == parsed.second.size) {
-                                parsed.first.pages = pages
-                                legacySpineEffects[spineId] = parsed.first
-                                legacySpineEffects[spineId.lowercase()] = parsed.first
-                                legacySpineEffects[CombatParser.toGameSlug(spineId, "effect")] = parsed.first
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                }
+        val particleFolders = if (particulasDir.exists()) {
+            particulasDir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val particleResults = coroutineScope {
+            particleFolders.map { spFolder ->
+                async(decodeDispatcher) { loadLegacyParticleFolder(spFolder) }
+            }.awaitAll()
+        }
+        for (res in particleResults) {
+            res.bitmaps.forEach { bitmapsToRecycle.add(it) }
+            for ((animName, compiled) in res.sheets) registerEffectAliases(effects, res.spineId, animName, compiled)
+            res.spine?.let { spine ->
+                legacySpineEffects[res.spineId] = spine
+                legacySpineEffects[res.spineId.lowercase()] = spine
+                legacySpineEffects[CombatParser.toGameSlug(res.spineId, "effect")] = spine
             }
         }
 
