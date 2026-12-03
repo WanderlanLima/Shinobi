@@ -1,0 +1,69 @@
+name: Equilíbrio automático
+
+# Na branch dev: coloca na tabela os ninjas publicados que ainda não têm linha (pelos
+# padrões de função e elemento), ajusta pelo simulador a vida e o dano dos ninjas com
+# "ajusteAutomatico" e grava a tabela e o relatório (balance/relatorio.json) na dev.
+# O commit é feito pelo próprio GitHub e não dispara outro workflow.
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'balance/equilibrio.json'
+  workflow_dispatch:
+  schedule:
+    - cron: '41 */6 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: equilibrio-automatico
+  cancel-in-progress: false
+
+jobs:
+  ajustar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Ninjas publicados sem linha na tabela
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/equilibrio_automatico.py novos
+
+      - name: Simulador e ajuste
+        env:
+          AJUSTE_AUTOMATICO: '1'
+        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.BalanceTunerTest' --no-daemon
+
+      - name: Gravar na tabela
+        run: python3 .github/scripts/equilibrio_automatico.py aplicar
+
+      - name: Enviar para a dev
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add balance/equilibrio.json balance/relatorio.json
+          if git diff --cached --quiet; then
+            echo "Nada mudou."
+            exit 0
+          fi
+          git commit -m "Equilíbrio automático: tabela e relatório"
+          for i in 1 2 3; do
+            git pull --rebase origin dev && git push origin HEAD:dev && exit 0
+            sleep 5
+          done
+          exit 1
