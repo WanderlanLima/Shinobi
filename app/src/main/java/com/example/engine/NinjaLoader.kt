@@ -874,24 +874,19 @@ class NinjaLoader(
     private fun isChaseFolder(name: String) = name.lowercase().startsWith("chase")
 
     /**
-     * Identifica animações remontadas com os mesmos quadros (mesmas posições e mesmos arquivos de
-     * página, byte a byte no tamanho), para carregarem as páginas uma vez só.
+     * Chave das páginas de uma animação: mesmas imagens, mesmo tamanho declarado e mesmo tipo
+     * (perseguição tem orçamento próprio) dão o mesmo resultado ao decodificar, mesmo que a lista
+     * de quadros mude (UniqueSkill/uniqueSkill/superUniqueSkill no pacote).
      */
-    private fun rebuiltPagesKey(folder: File, json: JSONObject, pageNames: List<String>): String? {
-        val textures = json.optJSONArray("textures") ?: return null
-        val sb = StringBuilder()
+    private fun texturePagesKey(folder: File, json: JSONObject, pageNames: List<String>, rebuilt: Boolean): String? {
+        val textures = json.optJSONArray("textures")
+        val sb = StringBuilder("tex|").append(rebuilt).append('|').append(isChaseFolder(folder.name))
         for ((i, name) in pageNames.withIndex()) {
             val file = File(folder, name)
             if (!file.exists()) return null
-            sb.append(file.length()).append('|')
-            val frames = textures.optJSONObject(i)?.optJSONArray("frames") ?: return null
-            for (f in 0 until frames.length()) {
-                val fr = frames.optJSONObject(f) ?: continue
-                sb.append(fr.optJSONObject("frame")).append(fr.optJSONObject("spriteSourceSize")).append(';')
-            }
+            val size = textures?.optJSONObject(i)?.optJSONObject("size")
+            sb.append('|').append(quickFileKey(file)).append(':').append(size?.optInt("w")).append('x').append(size?.optInt("h"))
         }
-        // o chase tem orçamento maior: não divide páginas com animações de outro tipo
-        sb.append(isChaseFolder(folder.name))
         return sb.toString()
     }
 
@@ -1690,7 +1685,7 @@ class NinjaLoader(
                 // remontados a partir de frames/ na importação (ver FrameSourceRebuilder)
                 val rebuilt = texJson?.optJSONObject("meta")?.has(FrameSourceRebuilder.META_MARKER) == true
                 if (texJson != null && (pageNames.size > 1 || rebuilt)) {
-                    val key = rebuiltPagesKey(folder, texJson, pageNames)?.let { "tex|$rebuilt|$it" } ?: "tex|${folder.absolutePath}"
+                    val key = texturePagesKey(folder, texJson, pageNames, rebuilt) ?: "tex|${folder.absolutePath}"
                     plans.add(LegacyAnimPlan.Texture(folder, texJson, pageNames, rebuilt, key))
                     return@forEach
                 }
