@@ -5,6 +5,7 @@ import com.example.model.ActionSkillSpec
 import com.example.model.ChaseState
 import com.example.model.DynamicCombatKit
 import com.example.model.NatureKey
+import com.example.model.StatusEffectKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -87,13 +88,15 @@ class BalanceTableTest {
     private fun kit() = BalanceTableTestKit.kit()
 
     @Test
-    fun `ninja sem linha na tabela continua com o calculo automatico`() {
-        val base = kit()
+    fun `ninja sem linha na tabela entra pelos padroes`() {
+        val base = kit() // Fogo, função dps
         val result = BalanceApplier.apply(base, "sem_linha", BalanceTable.DEFAULT)
-        assertEquals(base.maxHp, result.maxHp)
-        assertEquals(base.baseDmg, result.baseDmg)
+        assertEquals(96, result.maxHp)
+        assertEquals(24, result.baseDmg)
         assertSame(base.nature, result.nature)
-        assertEquals(ShotShape.SINGLE, result.ultimate.shape)
+        assertEquals(ShotShape.AREA, result.ultimate.shape)
+        assertEquals(PassiveKey.SHARP_EYE, result.passive)
+        assertEquals(listOf(StatusEffectKind.BURN), result.skill.statusEffects.map { it.kind })
     }
 
     @Test
