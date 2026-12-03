@@ -99,4 +99,30 @@ class BalanceTunerTest {
         )
         println("Novos: $created; ajustados: ${result.changes}")
     }
+
+    /**
+     * Roda só no workflow "Simular rascunho" (SIMULAR=1): simula a tabela em rascunho enviada
+     * pelo Studio (build/simulacao/rascunho.json), sem ajustar nem gravar nada na tabela.
+     */
+    @Test
+    fun `simulacao do rascunho`() {
+        assumeTrue(System.getenv("SIMULAR") == "1")
+        var dir: File? = File("").absoluteFile
+        var root: File? = null
+        while (dir != null && root == null) {
+            root = dir.takeIf { File(it, "balance/equilibrio.json").exists() }
+            dir = dir.parentFile
+        }
+        val out = File(requireNotNull(root), "build/simulacao").apply { mkdirs() }
+        val moshi = Moshi.Builder().build().adapter(Any::class.java).indent("  ")
+        val result: Map<String, Any?> = try {
+            val table = BalanceTableParser.parse(File(out, "rascunho.json").readText())
+            val tuner = BalanceTuner()
+            BalanceTuner.reportToJson(BattleSimulator(table).run(), table, tuner.low, tuner.high)
+        } catch (e: BalanceTableException) {
+            mapOf("erros" to e.problems)
+        }
+        File(out, "resultado.json").writeText(moshi.toJson(result))
+        println(moshi.toJson(result))
+    }
 }

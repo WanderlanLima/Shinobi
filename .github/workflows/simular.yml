@@ -1,0 +1,56 @@
+name: Simular rascunho
+run-name: Simulação ${{ inputs.pedido }}
+
+# Pedido pela aba Equilíbrio do Studio ("Simular sem salvar"): roda o simulador com uma
+# tabela em rascunho, sem mexer na tabela de verdade. O resultado vai para a branch
+# "simulacoes" (resultados/<pedido>.json), de onde o Studio lê.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pedido:
+        description: Identificador do pedido (gerado pelo Studio)
+        required: true
+        type: string
+      tabela:
+        description: Tabela em rascunho (JSON em base64)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Rascunho
+        env:
+          TABELA: ${{ inputs.tabela }}
+        run: |
+          mkdir -p build/simulacao
+          printf '%s' "$TABELA" | base64 -d > build/simulacao/rascunho.json
+
+      - name: Simulador
+        env:
+          SIMULAR: '1'
+        run: gradle :app:testDebugUnitTest --tests 'com.example.engine.rules.BalanceTunerTest' --no-daemon
+
+      - name: Publicar resultado
+        env:
+          PEDIDO: ${{ inputs.pedido }}
+        run: python3 .github/scripts/simulacao_publicar.py "$PEDIDO" build/simulacao/resultado.json
