@@ -382,9 +382,9 @@ class ShinobiBattleEngine(
     private fun flashStatus(tg: FighterEntity, label: String) {
         val col = BattleFx.statusColor(label)
         val cy = tg.y - tg.runtime.bodyHeight * 0.5f
-        particles.add(SimpleParticle("ring", tg.x, cy, 0f, 0f, 0f, 0.55f, 0.55f, 14f, 220f, 6f, col))
+        particles.add(SimpleParticle("ring", tg.x, cy, 0f, 0f, 0f, 0.6f, 0.6f, 18f, 320f, 9f, col))
         particles.add(SimpleParticle("ring", tg.x, cy, 0f, 0f, 0f, 0.4f, 0.4f, 6f, 120f, 3f, Color.WHITE))
-        repeat(14) {
+        repeat(22) {
             val a = Random.nextFloat() * (PI * 2.0).toFloat()
             val sp = 120f + Random.nextFloat() * 220f
             particles.add(SimpleParticle("spark", tg.x, cy, cos(a) * sp, sin(a) * sp, 0f, 0.35f, 0.35f, 2.4f, color = col))
@@ -2805,7 +2805,7 @@ class ShinobiBattleEngine(
                 canvas.drawText(f.runtime.entry.name.split(" ")[0], f.x, f.y + 20f, textPaint)
             }
 
-            BattleFx.drawBadges(canvas, f.x, if (f.index == turnIndex) barY - 14f else barY - 3f, look, sansTypeface)
+            BattleFx.drawBadges(canvas, f.x, if (f.index == turnIndex) barY - 14f else barY - 3f, look, sansTypeface, nowMs / 1000f)
         }
 
         // 6. Front effects
