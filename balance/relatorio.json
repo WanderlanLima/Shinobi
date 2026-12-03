@@ -1,0 +1,127 @@
+{
+  "faixa": {
+    "min": 0.44,
+    "max": 0.57
+  },
+  "ninjas": [
+    {
+      "id": "Sasuke",
+      "nome": "Sasuke",
+      "vitorias": 57.9,
+      "vida": 90,
+      "dano": 26,
+      "ajusteAutomatico": false,
+      "situacao": "forte"
+    },
+    {
+      "id": "vdfno_100460",
+      "nome": "Minato Namikaze [Natal]",
+      "vitorias": 55.0,
+      "vida": 96,
+      "dano": 24,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100676",
+      "nome": "Sasuke Uchiha [Oriental]",
+      "vitorias": 53.1,
+      "vida": 111,
+      "dano": 22,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100356",
+      "nome": "Temari [Traje de Banho]",
+      "vitorias": 52.7,
+      "vida": 110,
+      "dano": 21,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "jifengmingren",
+      "nome": "Naruto",
+      "vitorias": 51.0,
+      "vida": 98,
+      "dano": 23,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100515",
+      "nome": "Obito Uchiha [Conexão da Dez Caudas]",
+      "vitorias": 50.9,
+      "vida": 104,
+      "dano": 20,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100364",
+      "nome": "Kakashi [Anbu]",
+      "vitorias": 49.9,
+      "vida": 98,
+      "dano": 24,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100384",
+      "nome": "Kabuto [Modo Sennin]",
+      "vitorias": 49.5,
+      "vida": 95,
+      "dano": 25,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100501",
+      "nome": "Sai [Traje de Banho]",
+      "vitorias": 48.4,
+      "vida": 96,
+      "dano": 24,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100553",
+      "nome": "Killer B [Status Bijuu]",
+      "vitorias": 47.6,
+      "vida": 116,
+      "dano": 20,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100341",
+      "nome": "Shino",
+      "vitorias": 46.5,
+      "vida": 102,
+      "dano": 23,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "peien",
+      "nome": "Pain: Deva",
+      "vitorias": 44.7,
+      "vida": 93,
+      "dano": 25,
+      "ajusteAutomatico": false,
+      "situacao": "ok"
+    },
+    {
+      "id": "vdfno_100681",
+      "nome": "Hagoromo Otsutsuki [Jovem]",
+      "vitorias": 42.9,
+      "vida": 98,
+      "dano": 24,
+      "ajusteAutomatico": false,
+      "situacao": "fraco"
+    }
+  ],
+  "geradoEm": "2026-12-03T00:51:50+00:00",
+  "mudancas": []
+}
